@@ -34,7 +34,7 @@ keine (the factory only offers `nextjs` and `supabase`; the conventions are belo
 - **Time in the pipeline:** monotonic clock (`time.monotonic_ns`), injectable for tests (fake clock), so timing and Lag tests are deterministic.
 - **Glossary terms** (`GLOSSARY.md`) are used in code, UI and logs, e.g. `Segment`, `LanguageChannel` and `Passthrough`, not `chunk`, `stream` or `bypass`.
 - **Playwright is pinned** to the exact version of the factory image (`@playwright/test` 1.65.0, image `mcr.microsoft.com/playwright:v1.65.0-noble`), whose browsers it uses. Upgrade both together, never just one.
-- **Docker Compose** holds only the LiveKit server so far (dev mode). The app runs through `uv run audio-translator`; an app container is added once real events need it.
+- **Docker Compose** holds only the LiveKit server so far: dev mode with its well-known key, image pinned, ports on loopback only. Real events need real keys (`LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET`) and LAN-reachable ports; PROJ-4 sets that up. The app runs through `uv run audio-translator`; an app container is added once real events need it.
 - **Secrets** only from environment variables (`.env` locally, never committed). `.env.example` lists every variable.
 - **Logs:** structured (JSON) with Session, Language Channel and Segment IDs. No Listener-related personal data.
 

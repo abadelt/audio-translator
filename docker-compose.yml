@@ -1,11 +1,13 @@
-# LiveKit server for Listener audio (WebRTC SFU).
-# Dev mode: API key "devkey", secret "secret". Not for real events: set real keys there.
+# LiveKit server for Listener audio (WebRTC SFU), local development only.
+# Dev mode uses the well-known key "devkey" / secret "secret", so the ports are published on
+# loopback only. Real events (phones on the venue network) need real keys from the environment
+# and LAN-reachable ports: that deployment setup comes with PROJ-4.
 services:
   livekit:
-    image: livekit/livekit-server:latest
+    image: livekit/livekit-server:v1.14.1
     command: --dev --bind 0.0.0.0
     ports:
-      - "7880:7880"          # HTTP / WebSocket signalling
-      - "7881:7881"          # WebRTC over TCP
-      - "7882:7882/udp"      # WebRTC over UDP
+      - "127.0.0.1:7880:7880"          # HTTP / WebSocket signalling
+      - "127.0.0.1:7881:7881"          # WebRTC over TCP
+      - "127.0.0.1:7882:7882/udp"      # WebRTC over UDP
     restart: unless-stopped
