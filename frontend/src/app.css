@@ -1,0 +1,39 @@
+/* Tokens from docs/design-system.md */
+:root {
+  --bg: #ffffff;
+  --surface: #f4f5f7;
+  --border: #d9dce1;
+  --text: #16181d;
+  --text-muted: #5b6270;
+  --accent: #1f5fd6;
+  --ok: #1a7f37;
+  --warn: #9a6700;
+  --error: #cf222e;
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115;
+    --surface: #1a1d24;
+    --border: #2c313b;
+    --text: #e8eaed;
+    --text-muted: #9aa1ad;
+    --accent: #4c8dff;
+    --ok: #3fb950;
+    --warn: #d29922;
+    --error: #f85149;
+  }
+}
+
+body {
+  margin: 0;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.5;
+}

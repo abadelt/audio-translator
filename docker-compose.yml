@@ -1,0 +1,11 @@
+# LiveKit server for Listener audio (WebRTC SFU).
+# Dev mode: API key "devkey", secret "secret". Not for real events: set real keys there.
+services:
+  livekit:
+    image: livekit/livekit-server:latest
+    command: --dev --bind 0.0.0.0
+    ports:
+      - "7880:7880"          # HTTP / WebSocket signalling
+      - "7881:7881"          # WebRTC over TCP
+      - "7882:7882/udp"      # WebRTC over UDP
+    restart: unless-stopped

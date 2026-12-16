@@ -1,0 +1,12 @@
+{
+  "install": "uv sync --frozen && npm --prefix frontend ci",
+  "dev": "npm --prefix frontend run build && HOST=0.0.0.0 uv run audio-translator",
+  "preview": "npm --prefix frontend run build && HOST=0.0.0.0 uv run audio-translator",
+  "checks": {
+    "lint": "uv run ruff check . && uv run ruff format --check . && npm --prefix frontend run lint",
+    "typecheck": "uv run mypy && npm --prefix frontend run check",
+    "test": "uv run pytest && npm --prefix frontend test",
+    "build": "npm --prefix frontend run build && uv build",
+    "e2e": "CI=1 npm --prefix frontend run e2e"
+  }
+}
