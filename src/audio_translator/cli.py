@@ -1,0 +1,134 @@
+"""Command line: ``audio-translator session --config <file>`` runs one Session."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+import signal
+import sys
+from pathlib import Path
+
+from audio_translator.clock import loop_factory
+from audio_translator.config import load_config
+from audio_translator.errors import ConfigError
+from audio_translator.logs import SessionLog, configure_logging
+from audio_translator.session import Session, SessionOutcome, prepare_session
+
+EXIT_OK = 0
+EXIT_CONFIG = 2
+EXIT_RUNTIME = 3
+
+
+async def _run_with_signals(session: Session) -> SessionOutcome:
+    """First Ctrl+C stops the Session gracefully, a second one aborts at once (EC-9)."""
+    loop = asyncio.get_running_loop()
+    stop = asyncio.Event()
+    main_task = asyncio.current_task()
+    presses = 0
+
+    def on_signal() -> None:
+        nonlocal presses
+        presses += 1
+        if presses == 1:
+            session.log.info("stop requested")
+            stop.set()
+        elif main_task is not None:
+            main_task.cancel()
+
+    signals = (signal.SIGINT, signal.SIGTERM)
+    for sig in signals:
+        loop.add_signal_handler(sig, on_signal)
+    try:
+        return await session.run(stop)
+    finally:
+        for sig in signals:
+            loop.remove_signal_handler(sig)
+
+
+def run_session(
+    config_path: Path,
+    *,
+    fast: bool = False,
+    records_dir: Path | None = None,
+    log_level: str = "INFO",
+) -> int:
+    logger = configure_logging(log_level)
+    try:
+        loaded = load_config(config_path)
+        simulated = fast or loaded.config.session.clock == "simulated"
+        session = prepare_session(
+            loaded, records_dir=records_dir, simulated_clock=simulated, log=SessionLog(logger)
+        )
+    except ConfigError as exc:
+        print("Invalid session config, the Session was not started:", file=sys.stderr)
+        for field, reason in exc.issues:
+            print(f"  - {field}: {reason}", file=sys.stderr)
+        return EXIT_CONFIG
+    print(
+        f"Session {session.session_id} started "
+        f"({'simulated clock' if simulated else 'real time'}). Records: {session.records.path}",
+        flush=True,
+    )
+    with asyncio.Runner(loop_factory=loop_factory(simulated)) as runner:
+        outcome = runner.run(_run_with_signals(session))
+    summary = (
+        f"Session {outcome.session_id} {outcome.status}: {outcome.segments} Segments "
+        f"({outcome.ok} spoken, {outcome.failed} failed). Records: {outcome.records_dir}"
+    )
+    print(summary, flush=True)
+    if outcome.error:
+        print(f"Error: {outcome.error}", file=sys.stderr)
+    return outcome.exit_code
+
+
+def serve() -> None:
+    import uvicorn
+
+    uvicorn.run(
+        "audio_translator.app:app",
+        host=os.environ.get("HOST", "0.0.0.0"),
+        port=int(os.environ.get("PORT", "8000")),
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="audio-translator")
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("serve", help="run the web application (default)")
+    session = sub.add_parser("session", help="run one Session from a Session config")
+    session.add_argument(
+        "--config",
+        type=Path,
+        default=Path(os.environ["AT_CONFIG"]) if os.environ.get("AT_CONFIG") else None,
+        help="Session config (YAML); default: $AT_CONFIG",
+    )
+    session.add_argument(
+        "--fast",
+        action="store_true",
+        help="accelerated mode: simulated clock, runs faster than real time",
+    )
+    session.add_argument(
+        "--records-dir",
+        type=Path,
+        help="folder for the Session records (default: records.dir, $AT_DATA_DIR/sessions "
+        "or ./data/sessions)",
+    )
+    session.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING"])
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.command == "session":
+        if args.config is None:
+            print(
+                "Invalid session config: config: no --config given and $AT_CONFIG not set",
+                file=sys.stderr,
+            )
+            return EXIT_CONFIG
+        return run_session(
+            args.config, fast=args.fast, records_dir=args.records_dir, log_level=args.log_level
+        )
+    serve()
+    return EXIT_OK

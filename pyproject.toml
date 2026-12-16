@@ -8,10 +8,16 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pydantic>=2.9",
+    "pyyaml>=6.0",
 ]
 
 [project.scripts]
 audio-translator = "audio_translator.__main__:main"
+
+[project.optional-dependencies]
+audio = [
+    "sounddevice>=0.5",
+]
 
 [dependency-groups]
 dev = [
@@ -20,6 +26,7 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
     "httpx2>=2.18.1",
+    "types-pyyaml>=6.0.12.20261216",
 ]
 
 [build-system]
