@@ -1,10 +1,10 @@
 # Features
 
-Nächste freie ID: PROJ-17
+Nächste freie ID: PROJ-18
 
 | ID | Feature | Status | Ordner |
 |----|---------|--------|--------|
-| PROJ-1 | Session pipeline with fake engines (audio input → Segmentation → recognition → translation → speech synthesis, one Language Channel de→en, engines swappable by config, Lag per Segment, transcript files) | Roadmap | |
+| PROJ-1 | Session pipeline with fake engines (audio input → Segmentation → recognition → translation → speech synthesis, one Language Channel de→en, engines swappable by config, Lag per Segment, transcript files) | Planned | features/PROJ-1-session-pipeline-fake-engines/ |
 | PROJ-2 | Replay harness and Lag report (recorded talks as live input, Lag median/p95 start- and end-based, translation quality) | Roadmap | |
 | PROJ-3 | Passthrough on stage failure (original audio at reduced volume + notice, automatic recovery, failures contained per channel) | Roadmap | |
 | PROJ-4 | Listener page (QR code, pick a Language Channel, listen over WebRTC/LiveKit) | Roadmap | |
@@ -20,6 +20,7 @@ Nächste freie ID: PROJ-17
 | PROJ-14 | Local GPU engines (VAD, recognition, translation, speech synthesis per briefing §5) | Roadmap | |
 | PROJ-15 | Separate processes or containers per stage | Roadmap | |
 | PROJ-16 | Fully offline operation and GPU replay benchmark (final model choice) | Roadmap | |
+| PROJ-17 | Light CPU engines (Silero VAD, Pocket TTS or Piper, possibly Nemotron on CPU; smoke tests with real audio; license check incl. Piper GPL) | Roadmap | |
 
 ## Bau-Reihenfolge
 
@@ -30,6 +31,7 @@ Nächste freie ID: PROJ-17
   - PROJ-4 (needs PROJ-1)
   - PROJ-5 (needs PROJ-1, PROJ-3 for health)
   - PROJ-6 (needs PROJ-1; measured with PROJ-2)
+  - PROJ-17 (needs PROJ-1; after PROJ-6)
 - **P1 (M2: breadth):**
   - PROJ-7 (needs PROJ-1, PROJ-4)
   - PROJ-10 (needs PROJ-2)
