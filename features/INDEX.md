@@ -4,7 +4,7 @@ Nächste freie ID: PROJ-18
 
 | ID | Feature | Status | Ordner |
 |----|---------|--------|--------|
-| PROJ-1 | Session pipeline with fake engines (audio input → Segmentation → recognition → translation → speech synthesis, one Language Channel de→en, engines swappable by config, Lag per Segment, transcript files) | Architected | features/PROJ-1-session-pipeline-fake-engines/ |
+| PROJ-1 | Session pipeline with fake engines (audio input → Segmentation → recognition → translation → speech synthesis, one Language Channel de→en, engines swappable by config, Lag per Segment, transcript files) | In Review | features/PROJ-1-session-pipeline-fake-engines/ |
 | PROJ-2 | Replay harness and Lag report (recorded talks as live input, Lag median/p95 start- and end-based, translation quality) | Roadmap | |
 | PROJ-3 | Passthrough on stage failure (original audio at reduced volume + notice, automatic recovery, failures contained per channel) | Roadmap | |
 | PROJ-4 | Listener page (QR code, pick a Language Channel, listen over WebRTC/LiveKit) | Roadmap | |

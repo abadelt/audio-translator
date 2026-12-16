@@ -34,6 +34,8 @@ from audio_translator.segmentation import Cut, Segmenter
 
 Status = Literal["completed", "stopped", "aborted", "error"]
 PLAYBACK_CHUNK_S = 0.05
+CATCH_UP_S = 0.5
+"""Frames more than this behind real time skip VAD and recognition (e.g. after a hang)."""
 
 
 @dataclass
@@ -145,9 +147,22 @@ class Session:
         return words
 
     async def _segmentation(self) -> None:
+        behind = False
         async for frame in self.source.frames(self.clock):
             self.buffer.append(frame)
             self.input_end_s = frame.end_s
+            if self.clock.now() - frame.end_s > CATCH_UP_S:
+                if not behind:
+                    self.log.warning(
+                        "behind real time, skipping VAD and recognition until caught up",
+                        frame_end_s=round(frame.end_s, 3),
+                    )
+                behind = True
+                self.segmenter.on_frame(frame.end_s, SpeechSpan(frame.start_s, frame.end_s), [])
+                continue
+            if behind:
+                self.log.info("caught up with real time", frame_end_s=round(frame.end_s, 3))
+                behind = False
             speech = await self._detect_speech(frame)
             words = await self._recognize(frame)
             for cut in self.segmenter.on_frame(frame.end_s, speech, words):
@@ -418,11 +433,16 @@ def prepare_session(
         )
         handler = add_file_handler(log.logger, path / "session.log")
         sinks: list[OutputSink] = [WavFileSink(records.audio_path)]
-        if speaker is not None:
-            sinks.append(open_speaker(speaker, path))
     except OSError as exc:
         shutil.rmtree(path, ignore_errors=True)
         raise ConfigError("records.dir", f"cannot write records in {path}: {exc}") from None
+    if speaker is not None:
+        try:
+            sinks.append(open_speaker(speaker, path))
+        except Exception as exc:
+            records.close()
+            shutil.rmtree(path, ignore_errors=True)
+            raise ConfigError("output.speaker", f"cannot open speaker: {exc}") from None
     log.bind(session=session_id)
     vad, recognition, channel = stages["vad"], stages["recognition"], stages["channel"]
     assert isinstance(vad, VadEngine)

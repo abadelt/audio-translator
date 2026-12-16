@@ -535,3 +535,21 @@ def test_segment_carries_its_source_audio(tmp_path: Path) -> None:
     assert len(seen) == 1
     assert seen[0].duration_s == pytest.approx(1.07, abs=0.001)
     assert any(seen[0].samples)
+
+
+def test_ak18_ak32_hanging_recognition_does_not_stall_the_session(tmp_path: Path) -> None:
+    cfg = setup(tmp_path)
+    cfg["engines"]["recognition"]["hang_calls"] = [100]  # hangs at 2.0 s
+    outcome = run_config(cfg, tmp_path)
+    rows = lag_rows(outcome.records_dir)
+    info = json.loads((outcome.records_dir / "session.json").read_text())
+    assert outcome.status == "completed"
+    assert info["ended_at_s"] < info["input_end_s"] + 5
+    assert rows and all(r["status"] == "ok" for r in rows)
+    msgs = [e["msg"] for e in log_entries(outcome.records_dir)]
+    assert "recognition failing" in msgs and "caught up with real time" in msgs
+    cfg["engines"]["recognition"]["hang"] = True  # never answers at all
+    outcome = run_config(cfg, tmp_path)
+    info = json.loads((outcome.records_dir / "session.json").read_text())
+    assert outcome.status == "completed" and outcome.segments == 0
+    assert info["ended_at_s"] < info["input_end_s"] + 9

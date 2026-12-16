@@ -91,3 +91,19 @@ Nein im Sinne von Datenbank, Login oder API. Es ist reine Pipeline-Logik im Pyth
 - **Bei Ctrl+C nicht gesprochene Segmente als `failed` eintragen** | **Alternative:** weglassen | **Abwägung:** „Pro Segment genau ein Eintrag" bleibt erfüllt und der Abbruch ist im Record sichtbar. (2026-12-16)
 - **Zeitlimit als Pflichtfeld** | **Alternative:** stiller Standardwert 4 s | **Abwägung:** AK-3 verlangt, dass ein fehlendes Zeitlimit den Start verhindert; die Beispiel-Configs setzen 4 s. (2026-12-16)
 - **Ein Wort, das vom Dateiende abgeschnitten wird, gehört noch zum letzten Segment** (mit Ende = Dateiende) | **Alternative:** verwerfen | **Abwägung:** EC-2 verlangt, den angefangenen Abschnitt abzuschließen; Wörter, die erst nach dem Dateiende beginnen, werden mit Warnung ignoriert (EC-3). (2026-12-16)
+
+## Umsetzung
+
+Gebaut wie geplant, im Python-Paket `src/audio_translator/`:
+- `config.py` (Session-Config), `errors.py`, `clock.py` (echte und simulierte Uhr), `logs.py` (JSON-Logs)
+- `audio.py` (WAV lesen/umwandeln/schreiben), `inputs.py` (Datei, simuliertes Gerät, Audiogerät), `outputs.py` (Ausgabedatei, Lautsprecher), `devices.py`
+- `engines/`: Verträge (`base.py`), Fake-Verhalten (`behavior.py`), Fake-Engines und Energie-VAD (`fakes.py`), Kaskade (`cascade.py`), Verzeichnis (`registry.py`)
+- `segmentation.py`, `records.py`, `session.py`, `cli.py` (`audio-translator session …`), `samples.py` (erzeugt die Beispieldaten)
+- Beispieldaten in `samples/` (de und en, je ca. 45 s), Beispiel-Configs in `config/`, Beschreibung aller Felder in `config/README.md`
+
+Abweichungen und Präzisierungen:
+- **VAD-Vertrag liefert den Sprachanteil eines Audiostücks** (Beginn und Ende), nicht nur „Sprache ja/nein". Nur so ist die 400-ms-Grenze genau messbar; mit einem reinen Ja/Nein pro 20-ms-Stück wäre eine Pause von genau 400 ms nicht sicher von 390 ms zu unterscheiden.
+- **Pausen- und Zeitfenster der Fakes** beziehen sich auf die Session-Zeit (= Zeitachse des Eingangs).
+- **Zweites Ctrl+C** beendet sofort mit Exit-Code 0, Status `aborted` in `session.json`.
+- **Beispieltexte** sind so gewählt, dass alle Schnittarten vorkommen (Satzzeichen, Pause, Zwangsschnitt, Zusammenlegen kurzer Stücke) und AK-27 in beiden Richtungen hält. Die englische Probe ist die Wort-für-Wort-Übersetzung der deutschen und wird etwas langsamer gesprochen, weil ihre deutsche Übersetzung mehr Zeichen hat.
+- Echte Audiogeräte (AK-6, AK-23) laufen über das optionale Extra `audio` (`sounddevice`); in der Factory nicht prüfbar.

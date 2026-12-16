@@ -131,6 +131,11 @@ class ScriptRecognition:
         return words
 
     async def finish(self, end_s: float) -> list[RecognizedWord]:
+        _n, _delay, reason, hangs = self._behavior.next_call()
+        if hangs:
+            await asyncio.Event().wait()
+        if reason is not None:
+            raise EngineError(reason)
         out: list[RecognizedWord] = []
         ignored = 0
         while self._next < len(self._words):
@@ -239,21 +244,31 @@ class ToneSynthesisConfig(FakeBehaviorConfig):
     volume: float = Field(default=0.3, gt=0, le=1)
 
 
+def _period(samples_per_period: int, amplitude: float) -> array[int]:
+    n = samples_per_period
+    return array("h", (int(amplitude * math.sin(2 * math.pi * i / n)) for i in range(n)))
+
+
 def tone_audio(text: str, chars_per_second: float, volume: float = 0.3) -> AudioClip:
-    """Clearly artificial speech: one tone per character, phase-continuous, no silence."""
+    """Clearly artificial speech: one tone per character (250-800 Hz), no silence.
+
+    Built from repeated single periods, so it is fast enough to not add Lag in real time.
+    """
     total = round(len(text) / chars_per_second * SAMPLE_RATE)
-    samples = array("h", bytes(2 * total))
+    samples: array[int] = array("h")
     if total == 0:
         return AudioClip(samples)
-    per_char = total / len(text)
-    amp = volume * 32767
-    phase = 0.0
-    two_pi = 2 * math.pi
-    for i in range(total):
-        ch = text[min(int(i / per_char), len(text) - 1)]
-        freq = 220.0 if ch.isspace() else 330.0 + (ord(ch) % 24) * 30.0
-        phase += two_pi * freq / SAMPLE_RATE
-        samples[i] = int(amp * math.sin(phase))
+    amplitude = volume * 32767
+    periods: dict[int, array[int]] = {}
+    count = len(text)
+    for k, ch in enumerate(text):
+        start = round(k * total / count)
+        length = round((k + 1) * total / count) - start
+        n = 64 if ch.isspace() else 20 + ord(ch) % 24  # samples per period
+        period = periods.get(n)
+        if period is None:
+            period = periods[n] = _period(n, amplitude)
+        samples.extend((period * (length // n + 1))[:length])
     return AudioClip(samples)
 
 
