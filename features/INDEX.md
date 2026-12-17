@@ -6,7 +6,7 @@ Nächste freie ID: PROJ-18
 |----|---------|--------|--------|
 | PROJ-1 | Session pipeline with fake engines (audio input → Segmentation → recognition → translation → speech synthesis, one Language Channel de→en, engines swappable by config, Lag per Segment, transcript files) | Approved | features/PROJ-1-session-pipeline-fake-engines/ |
 | PROJ-2 | Replay harness and Lag report (recorded talks as live input, Lag median/p95 start- and end-based, translation quality) | Planned | features/PROJ-2-replay-harness-lag-report/ |
-| PROJ-3 | Passthrough on stage failure (original audio at reduced volume + notice, automatic recovery, failures contained per channel) | Roadmap | |
+| PROJ-3 | Passthrough on stage failure (original audio at reduced volume + notice, automatic recovery, failures contained per channel) | Planned | features/PROJ-3-passthrough-on-stage-failure/ |
 | PROJ-4 | Listener page (QR code, pick a Language Channel, listen over WebRTC/LiveKit) | Roadmap | |
 | PROJ-5 | Operator view (password, start/stop Session, switch Source Language, health and Lag per stage and channel) | Roadmap | |
 | PROJ-6 | Cloud engines de→en (recognition, translation, speech synthesis through EU providers; budget cap) | Roadmap | |
@@ -52,5 +52,6 @@ Project setup (scaffolding, LiveKit container, environment variables) is not a f
 
 Found in reviews; `/write-spec` must cover them in the named feature.
 
-- **PROJ-3 (from the PROJ-1 review, 2026-12-17):** the stage time limit applies only to the stages inside the cascade engine, not to the Language Channel engine as a whole. A channel engine that never answers (e.g. a future alternative engine, PROJ-13) blocks playback for good: the Session goes silent and never ends. PROJ-3 needs a time limit around the whole Language Channel engine, with Passthrough while it fails.
+- **PROJ-3 (from the PROJ-1 review, 2026-12-17):** the stage time limit applies only to the stages inside the cascade engine, not to the Language Channel engine as a whole. A channel engine that never answers (e.g. a future alternative engine, PROJ-13) blocks playback for good: the Session goes silent and never ends. PROJ-3 needs a time limit around the whole Language Channel engine, with Passthrough while it fails. _Covered by the PROJ-3 spec (AK-3, AK-4)._
 - **PROJ-2 (from the PROJ-1 review, 2026-12-17):** with zero engine time, the example Session already reaches a start-based Lag of up to 5.5 s, because Segments run up to the 5 s forced cut (and sentences of ~3.7 s). Real engines add 1–2 s, so median ≤ 3 s and p95 ≤ 5 s look out of reach with the current Segmentation values. The replay report must show Lag broken down by Segment length and cut reason, to decide shorter limits (e.g. a forced cut at ~3 s) in PROJ-10.
+- **PROJ-2 follow-up (from the PROJ-3 spec, 2026-12-17):** PROJ-3 adds the Segment status `passthrough` and Passthrough periods per channel. Once both PROJ-2 and PROJ-3 are merged, the Lag report must count `passthrough` Segments separately (not in the Lag statistics, not as `failed`) and show Passthrough periods and their total duration.
