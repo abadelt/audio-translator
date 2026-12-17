@@ -1,16 +1,12 @@
-"""Run the application: ``python -m audio_translator`` (listens on $PORT, default 8000)."""
+"""Entry point: ``audio-translator`` (web app) or ``audio-translator session --config …``."""
 
-import os
+import sys
 
-import uvicorn
+from audio_translator.cli import main as cli_main
 
 
 def main() -> None:
-    uvicorn.run(
-        "audio_translator.app:app",
-        host=os.environ.get("HOST", "0.0.0.0"),
-        port=int(os.environ.get("PORT", "8000")),
-    )
+    sys.exit(cli_main())
 
 
 if __name__ == "__main__":

@@ -1,0 +1,40 @@
+# Example Session config: English sample audio -> German, fake engines, offline.
+#   uv run audio-translator session --config config/demo-en-de.yaml          (real time)
+#   uv run audio-translator session --config config/demo-en-de.yaml --fast   (simulated clock)
+# Paths are relative to this file.
+session:
+  source_language: en
+  target_language: de
+  seed: 42
+  clock: realtime            # realtime | simulated (same as --fast)
+
+input:
+  type: file                 # file | device | simulated_device
+  path: ../samples/demo-en/audio.wav
+
+segmentation:
+  pause_ms: 400              # a pause this long ends a Segment
+  max_segment_s: 5.0         # forced cut at the next word boundary after this
+  min_segment_s: 0.5         # shorter pieces are merged with the following Segment
+
+timeouts:
+  stage_timeout_s: 4.0       # required; a stage call that takes longer fails the Segment
+
+engines:
+  vad:
+    engine: fake             # speech where the recognition script has words (or: energy)
+  recognition:
+    engine: fake
+    script: ../samples/demo-en/script.yaml
+  translation:
+    engine: fake
+    wordlist: ../samples/wordlist-de-en.yaml
+  synthesis:
+    engine: fake
+    chars_per_second: 14
+
+output:
+  speaker: null              # null | simulated | default | <device name or index>
+
+records:
+  dir: ../data/sessions

@@ -20,6 +20,16 @@ npm --prefix frontend run build
 PORT=8000 uv run audio-translator   # http://localhost:8000, /health
 ```
 
+Run a Session with fake engines (offline, no GPU), see [`config/README.md`](config/README.md):
+
+```bash
+uv run audio-translator session --config config/demo-de-en.yaml          # real time, Ctrl+C stops
+uv run audio-translator session --config config/demo-de-en.yaml --fast   # simulated clock
+```
+
+Sample input lives in `samples/` (synthetic audio, regenerate with
+`uv run python -m audio_translator.samples samples`). Records go to `data/sessions/`.
+
 Checks (the same commands the factory runs, see `.factory/setup.json`):
 
 ```bash

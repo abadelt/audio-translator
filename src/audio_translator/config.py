@@ -1,0 +1,194 @@
+"""Session config (YAML), validated with Pydantic."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+import yaml
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
+
+from audio_translator.errors import ConfigError
+
+Language = Literal["de", "en"]
+STAGES = ("vad", "recognition", "translation", "synthesis", "channel")
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SessionSection(_Model):
+    source_language: Language
+    target_language: Language
+    seed: int = 0
+    clock: Literal["realtime", "simulated"] = "realtime"
+
+    @field_validator("target_language")
+    @classmethod
+    def _languages_differ(cls, value: str, info: ValidationInfo) -> str:
+        if info.data.get("source_language") == value:
+            raise ValueError(f"must differ from source_language (both are '{value}')")
+        return value
+
+
+class FileInput(_Model):
+    type: Literal["file"]
+    path: Path
+
+
+class DeviceInput(_Model):
+    type: Literal["device"]
+    device: str | int
+
+
+class SimulatedDeviceInput(_Model):
+    """Plays a file like a live audio device; can 'disappear' after some seconds (tests)."""
+
+    type: Literal["simulated_device"]
+    path: Path
+    disconnect_after_s: float | None = Field(default=None, gt=0)
+
+
+InputSection = Annotated[
+    FileInput | DeviceInput | SimulatedDeviceInput, Field(discriminator="type")
+]
+
+
+class SegmentationSection(_Model):
+    pause_ms: float = Field(default=400, gt=0)
+    max_segment_s: float = Field(default=5.0, gt=0)
+    min_segment_s: float = Field(default=0.5, ge=0)
+
+
+class TimeoutsSection(_Model):
+    stage_timeout_s: float = Field(gt=0)
+
+
+class EngineChoice(BaseModel):
+    """``engine`` selects the engine; all other keys are that engine's own options."""
+
+    model_config = ConfigDict(extra="allow")
+    engine: str
+
+    @property
+    def options(self) -> dict[str, Any]:
+        return dict(self.model_extra or {})
+
+
+def _default_vad() -> EngineChoice:
+    return EngineChoice(engine="fake")
+
+
+def _default_channel() -> EngineChoice:
+    return EngineChoice(engine="cascade")
+
+
+class EnginesSection(_Model):
+    vad: EngineChoice = Field(default_factory=_default_vad)
+    recognition: EngineChoice
+    translation: EngineChoice
+    synthesis: EngineChoice
+    channel: EngineChoice = Field(default_factory=_default_channel)
+
+
+class OutputSection(_Model):
+    speaker: str | int | None = None
+    """Optional live output: an audio device name/index, ``default`` or ``simulated``."""
+
+
+class RecordsSection(_Model):
+    dir: Path | None = None
+
+
+class SessionConfig(_Model):
+    session: SessionSection
+    input: InputSection
+    segmentation: SegmentationSection = Field(default_factory=SegmentationSection)
+    timeouts: TimeoutsSection
+    engines: EnginesSection
+    output: OutputSection = Field(default_factory=OutputSection)
+    records: RecordsSection = Field(default_factory=RecordsSection)
+
+
+class LoadedConfig:
+    """A validated config plus where it came from (relative paths are resolved against it)."""
+
+    def __init__(self, config: SessionConfig, path: Path | None) -> None:
+        self.config = config
+        self.path = path
+        self.base_dir = path.parent if path is not None else Path.cwd()
+
+    def resolve(self, value: Path) -> Path:
+        value = value.expanduser()
+        return value if value.is_absolute() else (self.base_dir / value)
+
+    def records_dir(self, override: Path | None = None) -> Path:
+        if override is not None:
+            return override
+        if self.config.records.dir is not None:
+            return self.resolve(self.config.records.dir).resolve()
+        env = os.environ.get("AT_DATA_DIR")
+        base = Path(env) if env else Path("data")
+        return (base / "sessions").resolve()
+
+
+_INPUT_TAGS = {"file", "device", "simulated_device"}
+
+
+def _loc(loc: tuple[int | str, ...]) -> str:
+    items = list(loc)
+    if len(items) > 1 and items[0] == "input" and items[1] in _INPUT_TAGS:
+        del items[1]  # discriminated-union tag, not a field
+    parts: list[str] = []
+    for item in items:
+        if isinstance(item, int):
+            parts.append(f"[{item}]")
+        else:
+            parts.append(("." if parts else "") + item)
+    return "".join(parts)
+
+
+def validation_issues(exc: ValidationError) -> list[tuple[str, str]]:
+    issues = []
+    for err in exc.errors():
+        msg = err["msg"]
+        if err["type"] == "missing":
+            msg = "field is required but missing"
+        elif msg.startswith("Value error, "):
+            msg = msg.removeprefix("Value error, ")
+        issues.append((_loc(err["loc"]), msg))
+    return issues
+
+
+def parse_config(data: Any, path: Path | None = None) -> LoadedConfig:
+    if not isinstance(data, dict):
+        raise ConfigError("(root)", "the config must be a YAML mapping")
+    try:
+        config = SessionConfig.model_validate(data)
+    except ValidationError as exc:
+        raise ConfigError.many(validation_issues(exc)) from None
+    return LoadedConfig(config, path)
+
+
+def load_yaml(path: Path, field: str) -> Any:
+    if not path.is_file():
+        raise ConfigError(field, f"file not found: {path}")
+    try:
+        with path.open(encoding="utf-8") as fh:
+            return yaml.safe_load(fh)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise ConfigError(field, f"cannot read {path}: {exc}") from None
+
+
+def load_config(path: Path) -> LoadedConfig:
+    data = load_yaml(path, "config")
+    return parse_config(data, path.resolve())
