@@ -103,7 +103,16 @@ def lag_rows(records_dir: Path) -> list[dict[str, str]]:
 
 
 def text_lines(path: Path) -> list[str]:
-    return [line for line in path.read_text("utf-8").splitlines() if not line.startswith("#")]
+    """Segment lines (no header, no Passthrough markers)."""
+    return [
+        line
+        for line in path.read_text("utf-8").splitlines()
+        if not line.startswith(("#", "[Passthrough"))
+    ]
+
+
+def marker_lines(path: Path) -> list[str]:
+    return [line for line in path.read_text("utf-8").splitlines() if line.startswith("[")]
 
 
 def segment_texts(path: Path) -> list[str]:

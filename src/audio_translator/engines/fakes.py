@@ -13,7 +13,13 @@ from pydantic import Field
 
 from audio_translator.audio import SAMPLE_RATE, AudioClip, AudioFrame
 from audio_translator.config import load_yaml
-from audio_translator.engines.base import EngineContext, RecognizedWord, SpeechSpan
+from audio_translator.engines.base import (
+    ChannelOutput,
+    EngineContext,
+    RecognizedWord,
+    Segment,
+    SpeechSpan,
+)
 from audio_translator.engines.behavior import FakeBehavior, FakeBehaviorConfig
 from audio_translator.engines.script import load_script
 from audio_translator.errors import ConfigError, EngineError
@@ -288,3 +294,35 @@ def make_tone_synthesis(options: dict[str, Any], ctx: EngineContext) -> ToneSynt
     cfg = ToneSynthesisConfig.model_validate(options)
     behavior = FakeBehavior(cfg, seed=ctx.seed, name="synthesis", now=ctx.now)
     return ToneSynthesis(cfg, behavior)
+
+
+# --- Language Channel without stages ----------------------------------------------------
+
+
+class FakeChannelConfig(FakeBehaviorConfig):
+    chars_per_second: float = Field(default=14.0, gt=0)
+    volume: float = Field(default=0.3, gt=0, le=1)
+
+
+class FakeChannel:
+    """Fake Language Channel engine without stages (like a future speech-to-speech engine).
+
+    It "speaks" the recognized text as tones; one Segment is one call.
+    """
+
+    def __init__(self, cfg: FakeChannelConfig, behavior: FakeBehavior) -> None:
+        self._cfg = cfg
+        self._behavior = behavior
+
+    async def render(self, segment: Segment) -> ChannelOutput:
+        await self._behavior.run()
+        text = segment.text
+        return ChannelOutput(
+            audio=tone_audio(text, self._cfg.chars_per_second, self._cfg.volume), text=text
+        )
+
+
+def make_fake_channel(options: dict[str, Any], ctx: EngineContext) -> FakeChannel:
+    cfg = FakeChannelConfig.model_validate(options)
+    behavior = FakeBehavior(cfg, seed=ctx.seed, name="channel", now=ctx.now)
+    return FakeChannel(cfg, behavior)

@@ -74,7 +74,9 @@ def run_session(
         outcome = runner.run(_run_with_signals(session))
     summary = (
         f"Session {outcome.session_id} {outcome.status}: {outcome.segments} Segments "
-        f"({outcome.ok} spoken, {outcome.failed} failed). Records: {outcome.records_dir}"
+        f"({outcome.ok} spoken, {outcome.failed} failed, {outcome.passthrough} passthrough). "
+        f"Passthrough periods: {outcome.passthrough_periods} "
+        f"({outcome.passthrough_total_s:.1f} s). Records: {outcome.records_dir}"
     )
     print(summary, flush=True)
     if outcome.error:
