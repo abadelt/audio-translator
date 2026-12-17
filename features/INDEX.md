@@ -47,3 +47,10 @@ Nächste freie ID: PROJ-18
   - PROJ-16 (needs PROJ-14, PROJ-2)
 
 Project setup (scaffolding, LiveKit container, environment variables) is not a feature; it is part of `/init`.
+
+## Carry-overs for upcoming specs
+
+Found in reviews; `/write-spec` must cover them in the named feature.
+
+- **PROJ-3 (from the PROJ-1 review, 2026-12-17):** the stage time limit applies only to the stages inside the cascade engine, not to the Language Channel engine as a whole. A channel engine that never answers (e.g. a future alternative engine, PROJ-13) blocks playback for good: the Session goes silent and never ends. PROJ-3 needs a time limit around the whole Language Channel engine, with Passthrough while it fails.
+- **PROJ-2 (from the PROJ-1 review, 2026-12-17):** with zero engine time, the example Session already reaches a start-based Lag of up to 5.5 s, because Segments run up to the 5 s forced cut (and sentences of ~3.7 s). Real engines add 1–2 s, so median ≤ 3 s and p95 ≤ 5 s look out of reach with the current Segmentation values. The replay report must show Lag broken down by Segment length and cut reason, to decide shorter limits (e.g. a forced cut at ~3 s) in PROJ-10.
