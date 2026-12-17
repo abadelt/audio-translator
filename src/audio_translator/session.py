@@ -109,7 +109,8 @@ class Session:
         )
         self.buffer = InputBuffer()
         self.input_end_s = 0.0
-        self._slots: list[tuple[Segment, asyncio.Task[ChannelOutput | StageError]]] = []
+        # a slot's task is dropped once its Segment is played or skipped (frees its audio)
+        self._slots: list[tuple[Segment, asyncio.Task[ChannelOutput | StageError] | None]] = []
         self._next_play = 0
         self._input_done = False
         self._slot_added = asyncio.Event()
@@ -209,6 +210,8 @@ class Session:
             failure = exc
         except Exception as exc:
             failure = StageError("channel", f"{type(exc).__name__}: {exc}")
+        finally:
+            segment.audio = AudioClip()  # Source audio no longer needed (long Sessions)
         self.log.warning(
             "segment failed, skipped",
             segment=segment.index,
@@ -227,8 +230,10 @@ class Session:
                 self._slot_added.clear()
                 await self._slot_added.wait()
             segment, task = self._slots[self._next_play]
+            assert task is not None
             await asyncio.wait({task})
             result = task.result()
+            self._slots[self._next_play] = (segment, None)  # free the rendered audio later
             if isinstance(result, StageError):
                 self.records.write_failed(segment, result.stage, result.reason)
                 self._next_play += 1
@@ -292,7 +297,7 @@ class Session:
             status, aborted = "aborted", True
             self.log.warning("session aborted (second stop request)")
         finally:
-            tasks = [seg_task, play_task, stop_task] + [t for _, t in self._slots]
+            tasks = [seg_task, play_task, stop_task] + [t for _, t in self._slots if t]
             for t in tasks:
                 t.cancel()
             if not aborted:
@@ -318,7 +323,8 @@ class Session:
             if status != "completed":
                 reason = "session ended before playback"
                 for segment, task in self._slots[self._next_play :]:
-                    result = task.result() if task.done() and not task.cancelled() else None
+                    done = task is not None and task.done() and not task.cancelled()
+                    result = task.result() if task is not None and done else None
                     if isinstance(result, StageError):
                         self.records.write_failed(segment, result.stage, result.reason)
                     else:
@@ -362,14 +368,28 @@ def _describe(exc: BaseException | None) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-def prepare_session(
+@dataclass
+class SessionParts:
+    """Everything a Session needs except its Records: built and checked, nothing written."""
+
+    clock: SessionClock
+    log: SessionLog
+    source: AudioSource
+    stages: dict[str, object]
+    speaker: int | str | None
+    simulated: bool
+
+
+def build_session_parts(
     loaded: LoadedConfig,
     *,
-    records_dir: Path | None = None,
     simulated_clock: bool | None = None,
     log: SessionLog | None = None,
-) -> Session:
-    """Validate everything, then create the Records. Raises ConfigError before creating files."""
+) -> SessionParts:
+    """Check the whole config and build input and engines. Raises ConfigError, writes nothing.
+
+    The replay harness uses this to check every recording before the first one starts.
+    """
     cfg = loaded.config
     simulated = cfg.session.clock == "simulated" if simulated_clock is None else simulated_clock
     clock = SessionClock()
@@ -416,6 +436,21 @@ def prepare_session(
     if issues:
         raise ConfigError.many(issues)
     assert source is not None
+    return SessionParts(clock, log, source, stages, speaker, simulated)
+
+
+def prepare_session(
+    loaded: LoadedConfig,
+    *,
+    records_dir: Path | None = None,
+    simulated_clock: bool | None = None,
+    log: SessionLog | None = None,
+) -> Session:
+    """Validate everything, then create the Records. Raises ConfigError before creating files."""
+    cfg = loaded.config
+    parts = build_session_parts(loaded, simulated_clock=simulated_clock, log=log)
+    log, source, stages, speaker = parts.log, parts.source, parts.stages, parts.speaker
+    simulated = parts.simulated
 
     session_id, path = create_session_dir(loaded.records_dir(records_dir))
     try:
@@ -456,7 +491,7 @@ def prepare_session(
         recognition=recognition,
         channel=channel,
         sinks=sinks,
-        clock=clock,
+        clock=parts.clock,
         log=log,
         log_handler=handler,
     )

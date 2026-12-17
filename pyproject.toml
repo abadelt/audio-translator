@@ -9,6 +9,7 @@ dependencies = [
     "uvicorn[standard]>=0.32",
     "pydantic>=2.9",
     "pyyaml>=6.0",
+    "sacrebleu>=2.4",
 ]
 
 [project.scripts]
@@ -17,6 +18,9 @@ audio-translator = "audio_translator.__main__:main"
 [project.optional-dependencies]
 audio = [
     "sounddevice>=0.5",
+]
+comet = [
+    "unbabel-comet>=2.2",
 ]
 
 [dependency-groups]
