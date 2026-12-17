@@ -21,6 +21,7 @@ audio = [
 ]
 comet = [
     "unbabel-comet>=2.2",
+    "setuptools<81",  # torchmetrics 0.10 (pinned by COMET) imports pkg_resources
 ]
 
 [dependency-groups]
