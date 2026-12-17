@@ -253,7 +253,8 @@ def test_ak30_two_sessions_have_their_own_folders(tmp_path: Path) -> None:
 # --- Failures ----------------------------------------------------------------------------
 
 
-def test_ak31_ak33_failed_segment_is_skipped_and_logged(tmp_path: Path) -> None:
+def test_ak31_ak33_failed_segment_starts_passthrough(tmp_path: Path) -> None:
+    """PROJ-1 AK-31/AK-33, replaced by PROJ-3 AK-1/AK-13: a failure starts Passthrough."""
     cfg = setup(tmp_path)
     cfg["engines"]["translation"]["fail_calls"] = [2]
     outcome = run_config(cfg, tmp_path)
@@ -262,11 +263,11 @@ def test_ak31_ak33_failed_segment_is_skipped_and_logged(tmp_path: Path) -> None:
     assert rows[1]["status"] == "failed"
     assert rows[1]["failed_stage"] == "translation"
     assert "simulated failure" in rows[1]["failed_reason"]
-    assert all(r["status"] == "ok" for i, r in enumerate(rows) if i != 1)
-    assert float(rows[2]["lag_end_s"]) <= 0.3  # AK-33: no waiting for the skipped one
+    assert rows[2]["status"] == "passthrough"
+    assert all(r["status"] == "ok" for i, r in enumerate(rows) if i not in (1, 2))
     assert "failed" in segment_texts(rec / "translation.txt")[1]
-    entries = [e for e in log_entries(rec) if e["msg"] == "segment failed, skipped"]
-    assert entries and entries[0]["segment"] == 2
+    entries = [e for e in log_entries(rec) if e["msg"] == "passthrough started"]
+    assert len(entries) == 1 and entries[0]["segment"] == 2
     assert entries[0]["session"] == outcome.session_id and entries[0]["channel"] == "en"
     assert outcome.exit_code == 0
 
@@ -279,6 +280,9 @@ def test_ak16_every_third_of_nine_segments_fails(tmp_path: Path) -> None:
     rows = lag_rows(outcome.records_dir)
     assert len(rows) == 9
     assert [int(r["segment"]) for r in rows if r["status"] == "failed"] == [3, 6, 9]
+    # PROJ-3: after each failure one Segment in Passthrough, then the second success returns
+    pt = ["failed", "passthrough", "ok"]
+    assert [r["status"] for r in rows] == ["ok", "ok", *pt, *pt, "failed"]
 
 
 @pytest.mark.parametrize(
@@ -296,24 +300,29 @@ def test_ak32_timeout_fails_segment_and_late_answer_is_never_spoken(
     assert rows[1]["status"] == "failed"
     assert rows[1]["failed_stage"] == "synthesis"
     assert rows[1]["failed_reason"] == "timeout after 4 s"
-    assert all(r["status"] == "ok" for i, r in enumerate(rows) if i != 1)
+    assert rows[2]["status"] == "passthrough"  # PROJ-3
+    assert all(r["status"] == "ok" for i, r in enumerate(rows) if i not in (1, 2))
     assert_ordered_without_overlap(outcome.records_dir)
 
 
 def test_ak34_recognition_outage_from_10_to_15(tmp_path: Path) -> None:
+    """PROJ-1 AK-34, replaced by PROJ-3 AK-21/AK-22: Passthrough instead of missing speech."""
     text = " ".join([TALK.replace(" | ", " ")] * 2)
     cfg = setup(tmp_path, text)
     cfg["engines"]["recognition"].update({"fail_from_s": 10, "fail_until_s": 15})
     outcome = run_config(cfg, tmp_path)
     rows = lag_rows(outcome.records_dir)
     assert outcome.status == "completed"
-    starts = [(float(r["speaker_start_s"]), float(r["speaker_end_s"])) for r in rows]
-    # words that ended between 10 and 15 s are missing
-    assert not any(10.0 < end <= 15.0 for _, end in starts)
-    assert any(start >= 15.0 for start, _ in starts)
-    assert all(r["status"] == "ok" for r in rows)
+    spans = [(float(r["speaker_start_s"]), float(r["speaker_end_s"])) for r in rows]
+    # words that ended between 10 and 15 s are missing (the recognition lost them)
+    assert not any(10.0 < end <= 15.0 for _, end in spans)
+    assert any(start >= 15.0 for start, _ in spans)
     msgs = [e["msg"] for e in log_entries(outcome.records_dir)]
     assert "recognition failing" in msgs and "recognition recovered" in msgs
+    started = [e for e in log_entries(outcome.records_dir) if e["msg"] == "passthrough started"]
+    assert len(started) == 1 and started[0]["stage"] == "recognition"
+    assert "translation back" in msgs
+    assert rows[-1]["status"] == "ok"
 
 
 def test_ak35_device_disappears(tmp_path: Path) -> None:
@@ -333,14 +342,16 @@ def test_ak35_device_disappears(tmp_path: Path) -> None:
 
 
 def test_ec7_all_segments_fail(tmp_path: Path) -> None:
+    """PROJ-1 EC-7, replaced by PROJ-3 EC-1: the original instead of silence."""
     cfg = setup(tmp_path)
     cfg["engines"]["translation"]["fail_from_s"] = 0
     outcome = run_config(cfg, tmp_path)
     rows = lag_rows(outcome.records_dir)
-    assert rows and all(r["status"] == "failed" for r in rows)
+    assert rows[0]["status"] == "failed"
+    assert rows[1:] and all(r["status"] == "passthrough" for r in rows[1:])
     assert outcome.exit_code == 0
     clip = read_output(outcome.records_dir / "output-en.wav")
-    assert clip.duration_s > 10 and not any(clip.samples)
+    assert clip.duration_s > 10 and any(clip.samples)
 
 
 # --- Edge cases of the input -------------------------------------------------------------
@@ -545,9 +556,10 @@ def test_ak18_ak32_hanging_recognition_does_not_stall_the_session(tmp_path: Path
     info = json.loads((outcome.records_dir / "session.json").read_text())
     assert outcome.status == "completed"
     assert info["ended_at_s"] < info["input_end_s"] + 5
-    assert rows and all(r["status"] == "ok" for r in rows)
+    assert rows and rows[0]["status"] == "ok"
     msgs = [e["msg"] for e in log_entries(outcome.records_dir)]
     assert "recognition failing" in msgs and "caught up with real time" in msgs
+    assert "passthrough started" in msgs  # PROJ-3 AK-21
     cfg["engines"]["recognition"]["hang"] = True  # never answers at all
     outcome = run_config(cfg, tmp_path)
     info = json.loads((outcome.records_dir / "session.json").read_text())

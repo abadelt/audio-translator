@@ -71,6 +71,23 @@ class SegmentationSection(_Model):
 
 class TimeoutsSection(_Model):
     stage_timeout_s: float = Field(gt=0)
+    channel_timeout_s: float = Field(default=6.0, gt=0)
+    """Time from the cut of a Segment until its translated speech must be ready."""
+
+
+class PassthroughTrigger(_Model):
+    """Simulated trigger from outside the Language Channel (e.g. a budget cap, PROJ-6)."""
+
+    at_s: float = Field(ge=0)
+    reason: str = Field(min_length=1)
+
+
+class PassthroughSection(_Model):
+    attenuation_db: float = Field(default=-12.0, le=0)
+    """Level of the original audio during Passthrough (dB, never louder)."""
+    recover_after: int = Field(default=2, ge=1)
+    """Successful Segments in a row that end a Passthrough period."""
+    simulated_triggers: list[PassthroughTrigger] = Field(default_factory=list)
 
 
 class EngineChoice(BaseModel):
@@ -115,6 +132,7 @@ class SessionConfig(_Model):
     segmentation: SegmentationSection = Field(default_factory=SegmentationSection)
     timeouts: TimeoutsSection
     engines: EnginesSection
+    passthrough: PassthroughSection = Field(default_factory=PassthroughSection)
     output: OutputSection = Field(default_factory=OutputSection)
     records: RecordsSection = Field(default_factory=RecordsSection)
 
