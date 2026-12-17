@@ -1,0 +1,27 @@
+# Long test talk: 90 minutes generated per direction (de->en, en->de), fake engines,
+# accelerated. Runs nightly (.github/workflows/nightly-replay.yml) against the baseline.
+# The talk is generated on first use (cached in data/generated), never checked in (AK-37).
+#   uv run audio-translator replay run replay/long-talk.yaml
+# Paths are relative to this file.
+name: long-talk
+
+testset:
+  name: long-talk (generierter 90-Minuten-Vortrag de->en und en->de)
+  recordings:
+    - name: long-de-en
+      source_language: de
+      target_language: en
+      generated: long-talk/generator.yaml
+    - name: long-en-de
+      source_language: en
+      target_language: de
+      generated: long-talk/generator.yaml
+
+engine_config: long-talk/engines.yaml
+
+# As for the short fake test set: baseline and failed share only, Lag target shown.
+limits:
+  failed_max_pct: 0
+  memory_growth_max_pct: 25
+
+baseline: long-talk.baseline.json

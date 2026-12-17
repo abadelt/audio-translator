@@ -1,0 +1,11 @@
+# Settings of the generated long test talk (90 minutes, both directions).
+# Same settings and seed -> identical audio, script and references (AK-33).
+# The sections come in this fixed order (AK-34).
+seed: 20261217
+sections:
+  - {kind: normal, minutes: 20}          # normal pace
+  - {kind: dense, minutes: 5}            # dense and fast, almost no pauses: Lag rises
+  - {kind: long_pauses, minutes: 15}     # Speaker changes with 20-40 s pauses: Lag falls
+  - {kind: long_sentences, minutes: 10}  # long sentences without punctuation: forced cuts
+  - {kind: silence, minutes: 3}          # minutes of silence
+  - {kind: normal, minutes: 37}          # normal pace until 90 minutes

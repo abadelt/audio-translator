@@ -1,0 +1,49 @@
+# Nightly replay (PROJ-2, AK-40): the generated 90-minute test talk in both directions with
+# fake engines, accelerated, checked against replay/long-talk.baseline.json and the limit
+# for failed Segments. Fails when the harness does not pass. Report, results file and Lag
+# records are attached to the workflow run as an artifact.
+name: Nightly replay
+
+on:
+  schedule:
+    - cron: "17 2 * * *"   # every night at 02:17 UTC (default branch = main)
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  long-talk:
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: uv sync --frozen
+
+      - name: Replay long test talk (de->en, en->de)
+        run: uv run audio-translator replay run replay/long-talk.yaml --runs-dir replay-runs
+
+      - name: Upload report and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: replay-long-talk
+          path: |
+            replay-runs/**/report.md
+            replay-runs/**/results.json
+            replay-runs/**/lag.csv
+            replay-runs/**/transcript.txt
+            replay-runs/**/translation.txt
+            replay-runs/**/session.json
+          if-no-files-found: warn
+
+      - name: Report in the job summary
+        if: always()
+        run: cat replay-runs/*/report.md >> "$GITHUB_STEP_SUMMARY" || true

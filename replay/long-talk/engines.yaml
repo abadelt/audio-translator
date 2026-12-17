@@ -1,0 +1,25 @@
+# Engine config of the long test talk with fake engines (a Session config as in config/, without
+# input and languages: the harness sets input, languages and script per recording).
+# Paths are relative to this file.
+session:
+  seed: 42
+
+segmentation:
+  pause_ms: 400
+  max_segment_s: 5.0
+  min_segment_s: 0.5
+
+timeouts:
+  stage_timeout_s: 4.0
+
+engines:
+  vad:
+    engine: fake
+  recognition:
+    engine: fake             # the script comes from each recording
+  translation:
+    engine: fake
+    wordlist: wordlist-de-en.yaml
+  synthesis:
+    engine: fake
+    chars_per_second: 14

@@ -1,0 +1,550 @@
+{
+  "format": 1,
+  "name": "fake-short",
+  "run_config": "replay/fake-short.yaml",
+  "started_at": "2026-12-17T17:33:27+00:00",
+  "duration_s": 0.2,
+  "peak_memory_mb": 50.0,
+  "clock": "accelerated",
+  "realtime_reason": null,
+  "audio_total_s": 91.43,
+  "testset": {
+    "name": "fake-short (PROJ-1-Beispiele de->en und en->de)",
+    "fingerprint": "a85facd03b65d9b3",
+    "recordings": 2
+  },
+  "engine_config": {
+    "path": "replay/engines-fake.yaml",
+    "fingerprint": "c48b1767a4f25779"
+  },
+  "target": {
+    "median_s": 3.0,
+    "p95_s": 5.0
+  },
+  "limits": {
+    "lag_median_s": null,
+    "lag_p95_s": null,
+    "failed_max_pct": 0.0,
+    "bleu_min": null,
+    "chrf_min": null,
+    "comet_min": null,
+    "memory_growth_max_pct": 25.0
+  },
+  "tolerances": {
+    "lag_s": 0.2,
+    "bleu": 1.0,
+    "chrf": 1.0,
+    "comet": 0.01,
+    "failed_pct": 1.0
+  },
+  "comet": {
+    "enabled": false,
+    "model": null
+  },
+  "warnings": [],
+  "recordings": [
+    {
+      "label": "01-demo-de",
+      "index": 1,
+      "name": "demo-de",
+      "source_language": "de",
+      "channel": "en",
+      "status": "ok",
+      "error": null,
+      "records": "recordings/01-demo-de/20261217-173327",
+      "audio_s": 44.81,
+      "warnings": [],
+      "overview": {
+        "segments": 14,
+        "ok": 14,
+        "failed": 0,
+        "failed_pct": 0.0,
+        "lag_start": {
+          "median": 2.06,
+          "p95": 5.2245,
+          "max": 5.53
+        },
+        "lag_end": {
+          "median": 0.005,
+          "p95": 0.15,
+          "max": 0.41
+        }
+      },
+      "empty": false,
+      "per_minute": [
+        {
+          "minute": 1,
+          "segments": 14,
+          "forced_cuts": 1,
+          "lag_start": {
+            "median": 2.06,
+            "max": 5.53
+          },
+          "section": null
+        }
+      ],
+      "memory": {
+        "status": "not_measured",
+        "limit_pct": 25.0
+      },
+      "by_cut_reason": {
+        "punctuation": {
+          "segments": 12,
+          "lag_start": {
+            "median": 1.725,
+            "p95": 4.301
+          }
+        },
+        "pause": {
+          "segments": 1,
+          "lag_start": {
+            "median": 2.78,
+            "p95": 2.78
+          }
+        },
+        "max_length": {
+          "segments": 1,
+          "lag_start": {
+            "median": 5.53,
+            "p95": 5.53
+          }
+        },
+        "end_of_input": {
+          "segments": 0,
+          "lag_start": null
+        }
+      },
+      "by_length": {
+        "<1.5": {
+          "segments": 4,
+          "share_pct": 28.5714,
+          "lag_start": {
+            "median": 1.18,
+            "p95": 1.3395
+          }
+        },
+        "1.5-3": {
+          "segments": 6,
+          "share_pct": 42.8571,
+          "lag_start": {
+            "median": 2.06,
+            "p95": 2.7325
+          }
+        },
+        "3-5": {
+          "segments": 2,
+          "share_pct": 14.2857,
+          "lag_start": {
+            "median": 3.38,
+            "p95": 3.65
+          }
+        },
+        ">=5": {
+          "segments": 2,
+          "share_pct": 14.2857,
+          "lag_start": {
+            "median": 5.295,
+            "p95": 5.5065
+          }
+        }
+      },
+      "quality": {
+        "has_reference": true,
+        "bleu": 28.08,
+        "chrf": 61.18,
+        "comet": null,
+        "comet_status": "off"
+      },
+      "target": "missed"
+    },
+    {
+      "label": "02-demo-en",
+      "index": 2,
+      "name": "demo-en",
+      "source_language": "en",
+      "channel": "de",
+      "status": "ok",
+      "error": null,
+      "records": "recordings/02-demo-en/20261217-173327",
+      "audio_s": 46.62,
+      "warnings": [],
+      "overview": {
+        "segments": 14,
+        "ok": 14,
+        "failed": 0,
+        "failed_pct": 0.0,
+        "lag_start": {
+          "median": 2.36,
+          "p95": 5.084,
+          "max": 5.5
+        },
+        "lag_end": {
+          "median": 0.005,
+          "p95": 0.155,
+          "max": 0.415
+        }
+      },
+      "empty": false,
+      "per_minute": [
+        {
+          "minute": 1,
+          "segments": 14,
+          "forced_cuts": 1,
+          "lag_start": {
+            "median": 2.36,
+            "max": 5.5
+          },
+          "section": null
+        }
+      ],
+      "memory": {
+        "status": "not_measured",
+        "limit_pct": 25.0
+      },
+      "by_cut_reason": {
+        "punctuation": {
+          "segments": 12,
+          "lag_start": {
+            "median": 1.9675,
+            "p95": 4.3045
+          }
+        },
+        "pause": {
+          "segments": 1,
+          "lag_start": {
+            "median": 2.76,
+            "p95": 2.76
+          }
+        },
+        "max_length": {
+          "segments": 1,
+          "lag_start": {
+            "median": 5.5,
+            "p95": 5.5
+          }
+        },
+        "end_of_input": {
+          "segments": 0,
+          "lag_start": null
+        }
+      },
+      "by_length": {
+        "<1.5": {
+          "segments": 4,
+          "share_pct": 28.5714,
+          "lag_start": {
+            "median": 1.295,
+            "p95": 1.3585
+          }
+        },
+        "1.5-3": {
+          "segments": 6,
+          "share_pct": 42.8571,
+          "lag_start": {
+            "median": 2.36,
+            "p95": 2.9437
+          }
+        },
+        "3-5": {
+          "segments": 3,
+          "share_pct": 21.4286,
+          "lag_start": {
+            "median": 3.85,
+            "p95": 4.759
+          }
+        },
+        ">=5": {
+          "segments": 1,
+          "share_pct": 7.1429,
+          "lag_start": {
+            "median": 5.5,
+            "p95": 5.5
+          }
+        }
+      },
+      "quality": {
+        "has_reference": true,
+        "bleu": 69.0,
+        "chrf": 87.69,
+        "comet": null,
+        "comet_status": "off"
+      },
+      "target": "missed"
+    }
+  ],
+  "channels": {
+    "de": {
+      "overview": {
+        "segments": 14,
+        "ok": 14,
+        "failed": 0,
+        "failed_pct": 0.0,
+        "lag_start": {
+          "median": 2.36,
+          "p95": 5.084,
+          "max": 5.5
+        },
+        "lag_end": {
+          "median": 0.005,
+          "p95": 0.155,
+          "max": 0.415
+        }
+      },
+      "by_cut_reason": {
+        "punctuation": {
+          "segments": 12,
+          "lag_start": {
+            "median": 1.9675,
+            "p95": 4.3045
+          }
+        },
+        "pause": {
+          "segments": 1,
+          "lag_start": {
+            "median": 2.76,
+            "p95": 2.76
+          }
+        },
+        "max_length": {
+          "segments": 1,
+          "lag_start": {
+            "median": 5.5,
+            "p95": 5.5
+          }
+        },
+        "end_of_input": {
+          "segments": 0,
+          "lag_start": null
+        }
+      },
+      "by_length": {
+        "<1.5": {
+          "segments": 4,
+          "share_pct": 28.5714,
+          "lag_start": {
+            "median": 1.295,
+            "p95": 1.3585
+          }
+        },
+        "1.5-3": {
+          "segments": 6,
+          "share_pct": 42.8571,
+          "lag_start": {
+            "median": 2.36,
+            "p95": 2.9437
+          }
+        },
+        "3-5": {
+          "segments": 3,
+          "share_pct": 21.4286,
+          "lag_start": {
+            "median": 3.85,
+            "p95": 4.759
+          }
+        },
+        ">=5": {
+          "segments": 1,
+          "share_pct": 7.1429,
+          "lag_start": {
+            "median": 5.5,
+            "p95": 5.5
+          }
+        }
+      },
+      "quality": {
+        "has_reference": true,
+        "bleu": 69.0,
+        "chrf": 87.69,
+        "comet": null,
+        "comet_status": "off"
+      },
+      "target": "missed"
+    },
+    "en": {
+      "overview": {
+        "segments": 14,
+        "ok": 14,
+        "failed": 0,
+        "failed_pct": 0.0,
+        "lag_start": {
+          "median": 2.06,
+          "p95": 5.2245,
+          "max": 5.53
+        },
+        "lag_end": {
+          "median": 0.005,
+          "p95": 0.15,
+          "max": 0.41
+        }
+      },
+      "by_cut_reason": {
+        "punctuation": {
+          "segments": 12,
+          "lag_start": {
+            "median": 1.725,
+            "p95": 4.301
+          }
+        },
+        "pause": {
+          "segments": 1,
+          "lag_start": {
+            "median": 2.78,
+            "p95": 2.78
+          }
+        },
+        "max_length": {
+          "segments": 1,
+          "lag_start": {
+            "median": 5.53,
+            "p95": 5.53
+          }
+        },
+        "end_of_input": {
+          "segments": 0,
+          "lag_start": null
+        }
+      },
+      "by_length": {
+        "<1.5": {
+          "segments": 4,
+          "share_pct": 28.5714,
+          "lag_start": {
+            "median": 1.18,
+            "p95": 1.3395
+          }
+        },
+        "1.5-3": {
+          "segments": 6,
+          "share_pct": 42.8571,
+          "lag_start": {
+            "median": 2.06,
+            "p95": 2.7325
+          }
+        },
+        "3-5": {
+          "segments": 2,
+          "share_pct": 14.2857,
+          "lag_start": {
+            "median": 3.38,
+            "p95": 3.65
+          }
+        },
+        ">=5": {
+          "segments": 2,
+          "share_pct": 14.2857,
+          "lag_start": {
+            "median": 5.295,
+            "p95": 5.5065
+          }
+        }
+      },
+      "quality": {
+        "has_reference": true,
+        "bleu": 28.08,
+        "chrf": 61.18,
+        "comet": null,
+        "comet_status": "off"
+      },
+      "target": "missed"
+    }
+  },
+  "total": {
+    "overview": {
+      "segments": 28,
+      "ok": 28,
+      "failed": 0,
+      "failed_pct": 0.0,
+      "lag_start": {
+        "median": 2.1675,
+        "p95": 5.346,
+        "max": 5.53
+      },
+      "lag_end": {
+        "median": 0.005,
+        "p95": 0.2717,
+        "max": 0.415
+      }
+    },
+    "by_cut_reason": {
+      "punctuation": {
+        "segments": 24,
+        "lag_start": {
+          "median": 1.86,
+          "p95": 4.7085
+        }
+      },
+      "pause": {
+        "segments": 2,
+        "lag_start": {
+          "median": 2.77,
+          "p95": 2.779
+        }
+      },
+      "max_length": {
+        "segments": 2,
+        "lag_start": {
+          "median": 5.515,
+          "p95": 5.5285
+        }
+      },
+      "end_of_input": {
+        "segments": 0,
+        "lag_start": null
+      }
+    },
+    "by_length": {
+      "<1.5": {
+        "segments": 8,
+        "share_pct": 28.5714,
+        "lag_start": {
+          "median": 1.26,
+          "p95": 1.3565
+        }
+      },
+      "1.5-3": {
+        "segments": 12,
+        "share_pct": 42.8571,
+        "lag_start": {
+          "median": 2.1675,
+          "p95": 2.8812
+        }
+      },
+      "3-5": {
+        "segments": 5,
+        "share_pct": 17.8571,
+        "lag_start": {
+          "median": 3.68,
+          "p95": 4.658
+        }
+      },
+      ">=5": {
+        "segments": 3,
+        "share_pct": 10.7143,
+        "lag_start": {
+          "median": 5.5,
+          "p95": 5.527
+        }
+      }
+    },
+    "quality": {
+      "has_reference": true,
+      "bleu": 49.16,
+      "chrf": 75.0,
+      "comet": null,
+      "comet_status": "off"
+    },
+    "target": "missed"
+  },
+  "status": "passed",
+  "baseline": {
+    "path": "replay/fake-short.baseline.json",
+    "compared": false,
+    "note": "Baseline-Datei fehlt noch (erster Lauf): kein Vergleich"
+  },
+  "checks": {
+    "limit_failures": [],
+    "regressions": [],
+    "failed_recordings": [],
+    "memory_failures": []
+  }
+}
