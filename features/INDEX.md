@@ -6,7 +6,7 @@ Nächste freie ID: PROJ-18
 |----|---------|--------|--------|
 | PROJ-1 | Session pipeline with fake engines (audio input → Segmentation → recognition → translation → speech synthesis, one Language Channel de→en, engines swappable by config, Lag per Segment, transcript files) | Approved | features/PROJ-1-session-pipeline-fake-engines/ |
 | PROJ-2 | Replay harness and Lag report (recorded talks as live input, Lag median/p95 start- and end-based, translation quality) | Planned | features/PROJ-2-replay-harness-lag-report/ |
-| PROJ-3 | Passthrough on stage failure (original audio at reduced volume + notice, automatic recovery, failures contained per channel) | Planned | features/PROJ-3-passthrough-on-stage-failure/ |
+| PROJ-3 | Passthrough on stage failure (original audio at reduced volume + notice, automatic recovery, failures contained per channel) | Architected | features/PROJ-3-passthrough-on-stage-failure/ |
 | PROJ-4 | Listener page (QR code, pick a Language Channel, listen over WebRTC/LiveKit) | Roadmap | |
 | PROJ-5 | Operator view (password, start/stop Session, switch Source Language, health and Lag per stage and channel) | Roadmap | |
 | PROJ-6 | Cloud engines de→en (recognition, translation, speech synthesis through EU providers; budget cap) | Roadmap | |
