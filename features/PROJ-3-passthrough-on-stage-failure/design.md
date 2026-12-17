@@ -79,3 +79,12 @@ Nein (keine Datenbank, kein Login). Alles läuft in der bestehenden Session als 
 - **Auslöser von außen und Erkennungsausfall reihen sich hinter wartende Segmente ein** | **Alternative:** sofortiger Einstieg | **Abwägung:** keine abgeschnittenen Sätze (AK-2), und die Übersetzungen davor sind schon bezahlt bzw. fertig (2026-12-17)
 - **Lag des Rückkehr-Segments zählt ab Beginn der Übersetzung, nach dem Hinweiston** | **Alternative:** Lag ab Hinweiston | **Abwägung:** Lag misst, wann Listener die Übersetzung hören. Das Rückkehr-Segment hat dadurch knapp 0,5 s mehr Lag; die folgenden Segmente sind wieder wie vor dem Ausfall (AK-15) (2026-12-17)
 - **Channel-Zeitlimit unter `timeouts`, Absenkung und Rückkehr-Anzahl unter `passthrough`** | **Alternative:** alles unter `passthrough` | **Abwägung:** Zeitlimits stehen zusammen; das Channel-Limit gilt auch ohne Passthrough-Gedanken (2026-12-17)
+
+## Umsetzung
+
+- **Neu:** `passthrough.py` (Hinweistöne, Absenkung, Mischen, Passthrough-Zeitraum), Fake-Channel-Engine `fake` (`engines/fakes.py`), Config-Felder `timeouts.channel_timeout_s` und `passthrough.*`, Beispiel-Config `config/demo-de-en-outage.yaml`.
+- **Session:** Die Warteschlange enthält jetzt Segmente und Ereignisse (Erkennungsausfall, Auslöser von außen). Die Wiedergabe hat die Modi Normal und Passthrough; im Passthrough schreibt ein eigener Task das Eingangs-Audio abgesenkt an seiner Zeitposition in die Ausgaben, sobald es ankommt. `Session.trigger_passthrough(reason)` ist der Einstieg für PROJ-6.
+- **Records:** `write_passthrough`, Zeiträume in `session.json` (`passthrough_periods`, `passthrough_summary`, `passthrough`), Markierungszeile in `translation.txt`. Die Kommandozeile nennt Passthrough-Segmente und -Zeiträume in der Zusammenfassung.
+- **Hinweistöne:** je zwei Sinustöne à 0,18 s mit 0,04 s Pause (0,4 s): fallend 1000→750 Hz, steigend 750→1000 Hz.
+- **Abweichung / Präzisierung:** Das Rückkehr-Segment hat 0,4 s mehr Lag (der Hinweiston steht davor). Ist es länger als die Pause bis zum nächsten Segment, verschiebt sich auch das nächste Segment um höchstens diese 0,4 s; danach ist der Lag wieder exakt wie ohne Ausfall (Test zu AK-15).
+- **PROJ-1-Tests angepasst:** AK-31/33 (Ausfall → Passthrough statt Überspringen), AK-16, AK-32, AK-34, EC-7 und der Hänger-Test der Erkennung; die Log-Warnung „segment failed, skipped" entfällt (AK-12).

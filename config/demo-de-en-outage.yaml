@@ -1,0 +1,50 @@
+# Example Session config with a simulated outage (PROJ-3): German sample audio -> English.
+# The translation fails from second 8 to 16: the Language Channel goes into Passthrough
+# (notice tone, original audio 12 dB quieter) and returns after 2 successful Segments.
+#   uv run audio-translator session --config config/demo-de-en-outage.yaml          (real time)
+#   uv run audio-translator session --config config/demo-de-en-outage.yaml --fast   (simulated clock)
+# Paths are relative to this file.
+session:
+  source_language: de
+  target_language: en
+  seed: 42
+  clock: realtime            # realtime | simulated (same as --fast)
+
+input:
+  type: file                 # file | device | simulated_device
+  path: ../samples/demo-de/audio.wav
+
+segmentation:
+  pause_ms: 400              # a pause this long ends a Segment
+  max_segment_s: 5.0         # forced cut at the next word boundary after this
+  min_segment_s: 0.5         # shorter pieces are merged with the following Segment
+
+timeouts:
+  stage_timeout_s: 4.0       # required; a stage call that takes longer fails the Segment
+  channel_timeout_s: 6.0     # translated speech must be ready this long after the cut
+
+passthrough:
+  attenuation_db: -12        # original audio during Passthrough (<= 0, never louder)
+  recover_after: 2           # successful Segments in a row that end Passthrough
+  simulated_triggers: []     # e.g. [{at_s: 25, reason: budget cap}]: Passthrough until the end
+
+engines:
+  vad:
+    engine: fake             # speech where the recognition script has words (or: energy)
+  recognition:
+    engine: fake
+    script: ../samples/demo-de/script.yaml
+  translation:
+    engine: fake
+    wordlist: ../samples/wordlist-de-en.yaml
+    fail_from_s: 8           # simulated outage of the translation ...
+    fail_until_s: 16         # ... until second 16
+  synthesis:
+    engine: fake
+    chars_per_second: 14
+
+output:
+  speaker: null              # null | simulated | default | <device name or index>
+
+records:
+  dir: ../data/sessions
