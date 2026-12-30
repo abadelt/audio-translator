@@ -178,13 +178,16 @@ def test_ak1_session_delivers_the_channel_to_listeners(
         second = SimListener(base)
         await first.connect()
         await second.connect()
-        # AK-34: Listeners see only the Session, never each other, and cannot send
+        # AK-34: Listeners see only the Session, never each other, and cannot send.
+        # The refused publish runs on the second Listener: afterwards the Python SDK's signal
+        # stream of that room may stop delivering updates, which says nothing about the Session.
+        # The first Listener behaves like a real page (it only listens) and checks AK-30.
         others = {p.identity for p in first.room.remote_participants.values()}
         publish_refused = False
         try:
             source = rtc.AudioSource(16000, 1)
             track = rtc.LocalAudioTrack.create_audio_track("mic", source)
-            await asyncio.wait_for(first.room.local_participant.publish_track(track), 5)
+            await asyncio.wait_for(second.room.local_participant.publish_track(track), 5)
         except Exception:
             publish_refused = True
         assert others == {"audio-translator"}
