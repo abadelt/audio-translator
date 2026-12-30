@@ -40,6 +40,7 @@ writes report and results marked "unvollständig"; a second Ctrl+C aborts the Se
 | `target.median_s`, `target.p95_s` | Lag target, start-based (default 3 s / 5 s); always shown, not a limit |
 | `limits.lag_median_s`, `limits.lag_p95_s` | optional limits for the start-based Lag |
 | `limits.failed_max_pct` | optional maximum share of `failed` Segments (percent) |
+| `limits.passthrough_max_pct` | optional maximum share of the audio time in Passthrough (percent) |
 | `limits.bleu_min`, `limits.chrf_min`, `limits.comet_min` | optional minimum quality |
 | `limits.memory_growth_max_pct` | memory growth limit (default 25 %): average of the last third vs. the first third after minute 10 of speaking time (recordings from 13 minutes) |
 | `tolerances.lag_s` | Lag median/p95 may be this much worse than the baseline (default 0.2 s) |
@@ -55,6 +56,12 @@ Limits are checked for every recording, every Language Channel and the total. Th
 comparison shows the difference at every number and counts Lag median/p95 (start- and
 end-based), share of `failed`, BLEU, chrF and COMET on these levels; it is skipped with a
 warning when test set or engine config differ from the baseline's.
+
+Segments of a Passthrough period (PROJ-3) have their own column and count neither as `failed`
+nor in the Lag; the report also lists the periods with duration and reason. They are shown
+with the difference to the baseline, but no tolerance applies to them; to fail a run on
+Passthrough set `limits.passthrough_max_pct`. An outage of the recognition causes Passthrough
+without any `failed` Segment, so `failed_max_pct` alone does not catch it.
 
 ### Recording
 

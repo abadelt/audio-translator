@@ -38,6 +38,11 @@ class SegmentRow:
         return self.status == "ok"
 
     @property
+    def passthrough(self) -> bool:
+        """Not spoken because the Language Channel was in Passthrough (PROJ-3)."""
+        return self.status == "passthrough"
+
+    @property
     def length_s(self) -> float:
         return self.end_s - self.start_s
 
@@ -95,14 +100,19 @@ def lag_summary(values: Sequence[float], *, with_max: bool = True) -> dict[str, 
 
 
 def overview(rows: Iterable[SegmentRow]) -> dict[str, Any]:
-    """Counts and Lag (start- and end-based) of a group of Segments (AK-8, AK-13)."""
+    """Counts and Lag (start- and end-based) of a group of Segments (AK-8, AK-13).
+
+    ``passthrough`` Segments are counted on their own: neither ``failed`` nor in the Lag.
+    """
     rows = list(rows)
     ok = [r for r in rows if r.ok]
-    failed = len(rows) - len(ok)
+    passthrough = sum(r.passthrough for r in rows)
+    failed = len(rows) - len(ok) - passthrough
     return {
         "segments": len(rows),
         "ok": len(ok),
         "failed": failed,
+        "passthrough": passthrough,
         "failed_pct": _r(100.0 * failed / len(rows)) if rows else 0.0,
         "lag_start": lag_summary([r.lag_start_s for r in ok if r.lag_start_s is not None]),
         "lag_end": lag_summary([r.lag_end_s for r in ok if r.lag_end_s is not None]),

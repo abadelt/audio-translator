@@ -35,7 +35,7 @@ REGISTRY: dict[str, dict[str, EngineFactory]] = {
     "recognition": {"fake": fakes.make_script_recognition},
     "translation": {"fake": fakes.make_wordlist_translation},
     "synthesis": {"fake": fakes.make_tone_synthesis},
-    "channel": {"cascade": cascade.make_cascade},
+    "channel": {"cascade": cascade.make_cascade, "fake": fakes.make_fake_channel},
 }
 
 

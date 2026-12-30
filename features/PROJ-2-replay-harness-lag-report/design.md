@@ -46,7 +46,7 @@ Dazu:
 - `engine_config`: Session-Config aus PROJ-1 (Segmentierung, Zeitlimit, Engines, Seed). Eingang, Sprachen, Skript und Record-Ordner setzt der Harness pro Aufnahme.
 - `accelerated`: Standard „ja"; wirkt nur, wenn alle Engines Fakes sind, sonst Echtzeit
 - `target`: Lag-Ziel (Standard Median ≤ 3 s, p95 ≤ 5 s, startbasiert), wird immer angezeigt, ist keine Grenze
-- `limits`: optionale absolute Grenzen: Lag Median und p95 (startbasiert), maximaler Anteil `failed`, Mindestwerte für BLEU, chrF, COMET, maximales Speicherwachstum (Standard 25 %)
+- `limits`: optionale absolute Grenzen: Lag Median und p95 (startbasiert), maximaler Anteil `failed`, maximaler Anteil Passthrough an der Audiodauer (PROJ-3, AK-33), Mindestwerte für BLEU, chrF, COMET, maximales Speicherwachstum (Standard 25 %)
 - `tolerances`: Toleranzen für den Baseline-Vergleich (Standardwerte aus AK-23)
 - `baseline`: Pfad zur Baseline-Datei (darf fehlen: erster Lauf)
 - `comet`: an/aus (Standard aus), Modell fest `Unbabel/wmt22-comet-da`
@@ -69,7 +69,7 @@ Dazu:
 - **Erst alles prüfen, dann starten (AK-6):** Jede Aufnahme wird vorab vollständig als Session-Config validiert (inkl. Aufbau der Engines), Referenzen werden gelesen, die Baseline wird geparst, der Lauf-Ordner wird angelegt und COMET (falls an) geladen. Erst dann startet die erste Aufnahme. Alle Fehler werden gesammelt und mit Feld und Grund gemeldet.
 - **Beschleunigt nur mit Fakes (AK-3):** Die eingebauten Fake-Engines sind als „simulierbar" markiert. Sobald eine andere Engine in der Config steht oder die Run-Config es abschaltet, läuft der Harness in Echtzeit und zeigt vorher die erwartete Laufzeit (Summe der Audiodauer).
 - **Perzentile mit linearer Interpolation** (wie Excel `PERZENTIL.INKL`, numpy-Standard): 1..20 → Median 10,5, p95 19,05.
-- **`failed`-Segmente** zählen nur in der Anzahl, nicht im Lag. Aufnahmen ohne Segmente erscheinen als „keine Segmente". Aufnahmen, deren Session mit Fehler endet, stehen als fehlgeschlagen mit Grund im Report und zählen nicht in die Statistik; der Lauf ist dann nicht bestanden.
+- **`failed`-Segmente** zählen nur in der Anzahl, nicht im Lag. `passthrough`-Segmente (PROJ-3, AK-30 bis AK-33) werden getrennt gezählt, weder als `failed` noch im Lag; Zeiträume und Gesamtdauer stehen in einem eigenen Abschnitt. Aufnahmen ohne Segmente erscheinen als „keine Segmente". Aufnahmen, deren Session mit Fehler endet, stehen als fehlgeschlagen mit Grund im Report und zählen nicht in die Statistik; der Lauf ist dann nicht bestanden.
 - **Lag pro Minute, nach Schnittgrund und Längenband** werden immer startbasiert ausgewertet (Annahme aus der Prüfung). Die Minuten-Tabelle zeigt zusätzlich die Zahl der Zwangsschnitte und, bei generierten Aufnahmen, den Abschnitt des Vortrags.
 - **Qualität segmentierungsunabhängig (AK-17):** BLEU und chrF (sacrebleu, Standardeinstellungen) werden pro Aufnahme auf Dokumentebene berechnet: die ganze Übersetzung gegen die ganze Referenz. Gesamt = Korpus über alle Aufnahmen mit Referenz. Damit spielt es keine Rolle, wo die Pipeline schneidet.
 - **COMET optional:** eigenes Extra `comet` (nicht in der Standard-Installation). Für COMET braucht es Satzpaare: die Übersetzung wird per Wortabgleich an die Referenzsätze angeglichen, Quelltext ist das Referenz-Transkript (gleich viele Zeilen wie die Referenzübersetzung). Das Modell wird vor der ersten Aufnahme geladen; klappt das nicht, bricht der Harness ab. Ohne Referenzen wird nichts geladen.

@@ -54,7 +54,7 @@ def test_ak1_real_time_session_from_the_command_line(tmp_path: Path) -> None:
     assert elapsed >= info["input_end_s"]
     assert info["status"] == "completed"
     assert len(lag_rows(rec)) == 3
-    assert "completed: 3 Segments (3 spoken, 0 failed)" in result.stdout
+    assert "completed: 3 Segments (3 spoken, 0 failed, 0 passthrough)" in result.stdout
     for line in result.stderr.splitlines():  # structured logs
         entry = json.loads(line)
         assert entry["session"] == rec.name and entry["channel"] == "en"

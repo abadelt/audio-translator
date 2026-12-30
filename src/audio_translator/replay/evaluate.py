@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,6 +52,13 @@ def read_hypothesis(records_dir: Path, rows: Sequence[SegmentRow]) -> str:
     return quality.normalize(" ".join(texts))
 
 
+def read_passthrough_periods(records_dir: Path, channel: str) -> list[dict[str, Any]]:
+    """The Passthrough periods of a Language Channel from the session info (PROJ-3)."""
+    info = json.loads((records_dir / "session.json").read_text("utf-8"))
+    periods: list[dict[str, Any]] = info.get("passthrough_periods", {}).get(channel, [])
+    return periods
+
+
 def memory_growth(samples: Sequence[tuple[float, float]], limit_pct: float) -> dict[str, Any]:
     """Average memory in the first and last third after minute 10 of speaking time."""
     after = [(t, m) for t, m in samples if t >= MEMORY_SKIP_S]
@@ -79,7 +87,10 @@ def _scope_block(
     hyps: Sequence[str],
     refs: Sequence[str],
     comet: dict[str, Any],
+    periods: Sequence[dict[str, Any]],
+    audio_s: float,
 ) -> dict[str, Any]:
+    passthrough_s = sum(p["duration_s"] or 0.0 for p in periods)
     q: dict[str, Any] = {"has_reference": bool(refs), "bleu": None, "chrf": None}
     if refs:
         q["bleu"] = quality.bleu(hyps, refs)
@@ -87,6 +98,11 @@ def _scope_block(
     q.update(comet)
     return {
         "overview": overview(rows),
+        "passthrough": {
+            "periods": len(periods),
+            "total_s": round(passthrough_s, 3),
+            "share_pct": round(100.0 * passthrough_s / audio_s, 4) if audio_s > 0 else 0.0,
+        },
         "by_cut_reason": by_cut_reason(rows),
         "by_length": by_length(rows),
         "quality": q,
@@ -161,6 +177,7 @@ LIMITS: tuple[tuple[str, tuple[str, ...], str, int], ...] = (
     ("lag_median_s", ("overview", "lag_start", "median"), "Lag Median (startbasiert)", 1),
     ("lag_p95_s", ("overview", "lag_start", "p95"), "Lag p95 (startbasiert)", 1),
     ("failed_max_pct", ("overview", "failed_pct"), "Anteil failed (%)", 1),
+    ("passthrough_max_pct", ("passthrough", "share_pct"), "Anteil Passthrough (% der Zeit)", 1),
     ("bleu_min", ("quality", "bleu"), "BLEU", -1),
     ("chrf_min", ("quality", "chrf"), "chrF", -1),
     ("comet_min", ("quality", "comet"), "COMET", -1),
@@ -259,6 +276,9 @@ def evaluate(
             rows_by[rec.label] = rows
             hyp_by[rec.label] = read_hypothesis(run.records_dir, rows)
             entry["empty"] = not rows
+            entry["passthrough_periods"] = read_passthrough_periods(
+                run.records_dir, rec.target_language
+            )
             entry["per_minute"] = per_minute(rows, rec.duration_s, rec.sections)
             entry["memory"] = memory_growth(run.memory, cfg.limits.memory_growth_max_pct)
         rec_results.append(entry)
@@ -303,7 +323,12 @@ def evaluate(
         hyps = [hyp_by[entry["label"]]] if ref else []
         refs = [" ".join(ref)] if ref else []
         block = _scope_block(
-            rows_by[entry["label"]], hyps, refs, comet_info(comet_by.get(entry["label"]), bool(ref))
+            rows_by[entry["label"]],
+            hyps,
+            refs,
+            comet_info(comet_by.get(entry["label"]), bool(ref)),
+            entry["passthrough_periods"],
+            entry["audio_s"],
         )
         entry.update(block)
         entry["target"] = _target(block, target)
@@ -318,6 +343,8 @@ def evaluate(
             [hyp_by[e["label"]] for _, e in with_ref],
             [" ".join(run.recording.translation_ref or []) for run, _ in with_ref],
             comet_info(comet_channel.get(lang), bool(with_ref)),
+            [p for _, e in group for p in e["passthrough_periods"]],
+            sum(e["audio_s"] for _, e in group),
         )
         block["target"] = _target(block, target)
         channels[lang] = block
@@ -329,6 +356,8 @@ def evaluate(
         [hyp_by[e["label"]] for _, e in with_ref],
         [" ".join(run.recording.translation_ref or []) for run, _ in with_ref],
         comet_info(comet_total, bool(with_ref)),
+        [p for _, e in evaluated for p in e["passthrough_periods"]],
+        sum(e["audio_s"] for _, e in evaluated),
     )
     total["target"] = _target(total, target)
 

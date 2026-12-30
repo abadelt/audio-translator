@@ -13,7 +13,7 @@ _Begriffe wie **Session**, **Segment**, **Language Channel**, **Passthrough**, *
 - Als Listener möchte ich hören, wann die Übersetzung aussetzt und wann sie wieder einsetzt, damit ich verstehe, warum ich plötzlich das Original höre.
 - Als Listener möchte ich, dass die Übersetzung nach einem Ausfall von selbst wieder einsetzt, ohne dass ich Übersetzungen von längst Gesagtem nachgereicht bekomme.
 - Als Operator möchte ich, dass eine hängende Engine die Session nie verstummen oder endlos laufen lässt, damit eine Veranstaltung nicht an einer einzelnen Engine scheitert.
-- Als Entwickler möchte ich in den Records und im Log sehen, wann, wie lange und warum ein Language Channel in Passthrough war, damit ich Ausfälle auswerten kann (später auch im Replay-Report und in der Operator-Ansicht).
+- Als Entwickler möchte ich in den Records und im Log sehen, wann, wie lange und warum ein Language Channel in Passthrough war, damit ich Ausfälle auswerten kann (auch im Replay-Report, später in der Operator-Ansicht).
 
 ## Außerhalb des Umfangs
 - Fallback-Engine (Umschalten auf eine zweite Engine statt Passthrough): erst sinnvoll, wenn es zwei echte Engines gibt (PROJ-6, PROJ-17, PROJ-13); spätere Erweiterung.
@@ -21,7 +21,6 @@ _Begriffe wie **Session**, **Segment**, **Language Channel**, **Passthrough**, *
 - Anzeige des Passthrough-Zustands auf der Listener-Seite (PROJ-4) und in der Operator-Ansicht mit Gesundheit pro Stufe (PROJ-5). PROJ-3 liefert dafür nur Records und Log.
 - Kostengrenze für Cloud-Engines (PROJ-6). PROJ-3 stellt nur sicher, dass Passthrough von außen ausgelöst werden kann (AK-20).
 - Mehrere Language Channels (PROJ-7). Dass ein Ausfall von Übersetzung oder Sprachsynthese nur den betroffenen Channel trifft, wird mit PROJ-7 geprüft.
-- Auswertung von `passthrough`-Segmenten im Replay-Report (PROJ-2): wird nach dem Merge beider Features als Carry-over nachgezogen.
 - Lag-Steuerung (Verdichten, Beschleunigen, harte Rückstau-Grenze): PROJ-10.
 
 ## Akzeptanzkriterien
@@ -69,6 +68,12 @@ _Begriffe wie **Session**, **Segment**, **Language Channel**, **Passthrough**, *
 - [ ] AK-28: Angenommen ein frisch ausgechecktes Repository, wenn die Tests laufen, dann enthält es eine Beispiel-Config mit simuliertem Ausfall (de→en), mit der Einstieg in Passthrough, Original-Audio und Rückkehr ohne Netzwerk und Audio-Hardware vorgeführt werden können.
 - [ ] AK-29: Angenommen die Beispiel-Config mit simuliertem Ausfall und ein lokaler Lautsprecher als Ausgabe, wenn die Session in Echtzeit läuft, dann sind Hinweistöne, leiseres Original und Rückkehr der Übersetzung live zu hören. (Lokal manuell geprüft.)
 
+### Replay-Report (Carry-over zu PROJ-2)
+- [ ] AK-30: Angenommen ein Replay-Lauf mit Passthrough, wenn der Report geöffnet wird, dann zeigt die Lag-Übersicht pro Language Channel, pro Aufnahme und gesamt die Anzahl `passthrough`-Segmente in einer eigenen Spalte; sie zählen weder als `failed` (auch nicht im Anteil `failed`) noch in den Lag.
+- [ ] AK-31: Angenommen ein Replay-Lauf mit Passthrough, wenn der Report geöffnet wird, dann zeigt ein Abschnitt „Passthrough" auf denselben Ebenen Anzahl, Gesamtdauer und Anteil der Zeiträume an der Audiodauer und listet jeden Zeitraum mit Aufnahme, Beginn, Ende, Dauer, Stufe und Grund; die Ergebnisdatei enthält dieselben Angaben. Ohne Passthrough steht dort „Kein Passthrough.".
+- [ ] AK-32: Angenommen eine Baseline aus der Zeit vor PROJ-3 (ohne Passthrough-Angaben), wenn ein Lauf damit verglichen wird, dann gelten ihre Passthrough-Zahlen als 0. Passthrough-Zahlen zeigen nur den Unterschied und zählen nicht als Verschlechterung.
+- [ ] AK-33: Angenommen eine Grenze `passthrough_max_pct` in der Run-Config (optional, Anteil der Audiodauer in Passthrough), wenn sie überschritten wird, dann nennt der Report sie mit Soll und Ist und der Harness endet mit Exit-Code ungleich 0, auch wenn kein Segment `failed` ist (z. B. Ausfall der Erkennung). Für die beiden Fake-Testsätze gilt 0.
+
 ## Edge Cases
 - EC-1: Ausfall ab Sekunde 0, alle Segmente schlagen fehl: Der Channel ist von Anfang bis Ende in Passthrough, die Ausgabe ist der Hinweiston und danach das ganze Original leiser, Exit-Code 0 (ersetzt PROJ-1 EC-7, wo die Ausgabe Stille war).
 - EC-2: Ausfall genau im letzten Segment: Passthrough beginnt, spielt das Original bis zum Ende des Eingangs, Zeitraum endet mit der Session.
@@ -85,7 +90,7 @@ _Begriffe wie **Session**, **Segment**, **Language Channel**, **Passthrough**, *
 - Alle Akzeptanzkriterien außer AK-29 sind automatisiert testbar, ohne Audio-Hardware und ohne Netzwerk, mit den Fake-Engines aus PROJ-1 (simulierte Fehler, Verzögerung, Hänger).
 - Die Engine-Schnittstelle aus PROJ-1 bleibt unverändert: Passthrough und Channel-Zeitlimit funktionieren für jede Language-Channel-Engine, auch für künftige ohne Stufen (PROJ-13).
 - Der Passthrough-Zustand ist pro Language Channel geführt, damit mehrere Channels (PROJ-7) unabhängig voneinander ausfallen können.
-- Zustand und Zeiträume sind so festgehalten, dass Operator-Ansicht (PROJ-5), Listener-Seite (PROJ-4) und Replay-Report (PROJ-2) sie später lesen können.
+- Zustand und Zeiträume sind so festgehalten, dass Operator-Ansicht (PROJ-5), Listener-Seite (PROJ-4) und Replay-Report (PROJ-2) sie lesen können.
 - Ersetzt das Verhalten aus PROJ-1 AK-31 und AK-33 (fehlgeschlagenes Segment wird übersprungen, danach normal weiter), AK-34 (Rede fehlt während eines Erkennungsausfalls) und EC-7 (Stille bei Totalausfall); die bestehenden Tests dazu werden angepasst.
 
 ## Offene Fragen
