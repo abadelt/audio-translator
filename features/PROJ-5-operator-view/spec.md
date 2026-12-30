@@ -13,6 +13,7 @@
 - Als Operator möchte ich vor dem Start den Audio-Eingang wählen und am Pegel sehen, ob Ton ankommt, damit ich nicht mit dem falschen Mikrofon beginne.
 - Als Operator möchte ich auf einen Blick sehen, ob jede Stufe arbeitet und wie groß der Lag ist, damit ich Probleme vor dem Publikum bemerke.
 - Als Operator möchte ich mit einem Klick die Source Language umschalten, wenn der Speaker wechselt, damit Listener keinen Unsinn hören.
+- Als Operator möchte ich von Hand auf das Original umschalten, wenn die Übersetzung zwar läuft, aber Unsinn ergibt, damit nicht jeder Listener das selbst bemerken und lösen muss.
 - Als Operator möchte ich, dass niemand aus dem Publikum die Session steuern kann.
 - Als Listener möchte ich auch vor dem Beginn und nach einer Pause die richtige Seite sehen, damit ich den QR-Code nur einmal scannen muss.
 
@@ -21,7 +22,7 @@
 - Frühere Sessions und Transkripte ansehen, herunterladen oder löschen: PROJ-19.
 - Übersetzung in beide Richtungen und mehrere Language Channels: PROJ-7. Solange die Source Language gleich der Target Language ist, wird nichts erkannt, übersetzt oder transkribiert.
 - Automatische Erkennung der Source Language: PROJ-12.
-- Passthrough von Hand ein- und ausschalten.
+- Das Original als eigene Wahl für einzelne Listener („Original" in der Kanalliste): PROJ-7.
 - Kosten und Budgetgrenze: PROJ-6. Termbase laden: PROJ-9. Ausgabe auf Soundkarten-Kanäle wählen: PROJ-8.
 - HTTPS: PROJ-18.
 - Benutzerkonten, Rollen, Passwort im Browser ändern.
@@ -76,6 +77,12 @@
 - [ ] AK-34: Angenommen das Original läuft wegen gleicher Sprache, wenn Operator-Ansicht und Records geprüft werden, dann zählt die Zeit nicht als Passthrough und nicht als Fehler, es entstehen keine Segmente, und die Records enthalten jeden Wechsel mit Zeitpunkt und Sprache.
 - [ ] AK-35: Angenommen ein Channel in Passthrough, wenn der Operator auf die Target Language umschaltet, dann endet das Passthrough und das Original läuft in normaler Lautstärke; nach dem Zurückschalten beginnt der Channel mit Übersetzung und geht nur bei einem neuen Fehler wieder in Passthrough.
 
+### Original von Hand einschalten
+- [ ] AK-53: Angenommen eine laufende Session mit laufender Übersetzung, wenn der Operator „Play original audio" klickt, dann geht der Channel ohne Rückfrage in Passthrough: Das gerade gesprochene Segment wird beendet, wartende Segmente werden nicht mehr gesprochen, dann folgen Hinweiston und Original wie in PROJ-3. Die Schaltfläche heißt danach „Resume translation".
+- [ ] AK-54: Angenommen der Operator hat das Original eingeschaltet, wenn die Engines weiter erfolgreich arbeiten, dann bleibt der Channel in Passthrough, bis der Operator „Resume translation" klickt; es gibt keine automatische Rückkehr.
+- [ ] AK-55: Angenommen der Operator klickt „Resume translation", wenn danach die in PROJ-3 konfigurierte Anzahl von Segmenten nacheinander erfolgreich ist (nur Segmente, die nach dem Klick beginnen, zählen), dann kehrt der Channel wie in PROJ-3 AK-13 zur Übersetzung zurück; bis dahin läuft das Original, und die Ansicht zeigt, dass die Rückkehr läuft.
+- [ ] AK-56: Angenommen von Hand eingeschaltetes Original, wenn Listener-Seite, Operator-Ansicht, Records und Log geprüft werden, dann zeigt die Listener-Seite `Originalton` mit der Zeile, dass die Übersetzung unterbrochen ist, und die anderen nennen einen Passthrough-Zeitraum mit dem Grund „Operator".
+
 ### Zustand und Lag
 - [ ] AK-36: Angenommen eine laufende Session, wenn die Ansicht offen ist, dann zeigt sie Kacheln für Eingang (mit Pegel), VAD, Erkennung, Übersetzung, Sprachsynthese, Auslieferung an Listener und den Language Channel, jede mit Symbol und Text für ihren Zustand; Änderungen erscheinen innerhalb von 2 s ohne Neuladen.
 - [ ] AK-37: Angenommen eine Stufe, wenn ihr Zustand bestimmt wird, dann gilt: `Failed`, wenn ihr letzter Aufruf fehlgeschlagen ist (auch durch Zeitüberschreitung); `Degraded`, wenn der letzte erfolgreich war, in den letzten 60 s aber einer fehlgeschlagen ist; sonst `OK`. Bei `Failed` und `Degraded` steht der letzte Grund auf der Kachel.
@@ -114,6 +121,10 @@
 - EC-10: Der Operator stoppt, während noch gestartet wird: Der Start wird abgebrochen oder abgeschlossen und dann gestoppt; es bleibt keine halb gestartete Session zurück.
 - EC-11: Lange Stille in einer laufenden Session (Pause): Die Kachel des Eingangs zeigt „No signal" als Hinweis, der Zustand der Stufen bleibt `OK`.
 - EC-12: Noch kein Segment gesprochen: Lag und Verlauf zeigen „–" statt 0.
+- EC-13: „Play original audio", während der Channel wegen eines Fehlers schon in Passthrough ist: kein zweiter Zeitraum und kein zweiter Hinweiston; ab dann keine automatische Rückkehr, die Records nennen beide Gründe (wie PROJ-3 EC-5).
+- EC-14: Umschalten auf die Target Language, während das Original von Hand eingeschaltet ist: Das Original läuft wie in AK-31 in normaler Lautstärke; nach dem Zurückschalten gilt abweichend von AK-35 wieder das von Hand eingeschaltete Passthrough, bis der Operator „Resume translation" klickt.
+- EC-15: „Resume translation" bei einem weiteren Auslöser von außen (PROJ-3 AK-20, später die Budgetgrenze aus PROJ-6): Der Klick hebt nur den Grund „Operator" auf; der Channel bleibt wegen des anderen Grundes in Passthrough, und die Ansicht nennt ihn.
+- EC-16: Läuft das Original wegen gleicher Sprache oder keine Session, ist „Play original audio" nicht verfügbar.
 
 ## Technische Anforderungen (optional)
 - Login mit einem Passwort aus `OPERATOR_PASSWORD` und signiertem Cookie (`SESSION_SECRET`), wie in `docs/stack.md`.
@@ -132,5 +143,6 @@
 - Passwort auch auf der Maschine selbst: Der Laptop kann unbeaufsichtigt sein (2026-12-30).
 - Nach der Session nur eine Zusammenfassung; Ansehen und Löschen früherer Sessions wird PROJ-19: Das braucht während der Veranstaltung niemand, und PROJ-5 bleibt überschaubar (2026-12-30).
 - Listener-Seiten folgen dem Wechsel von Sessions selbst, Ton beginnt erst nach Antippen: Automatischer Ton ist auf gesperrten Handys nicht zuverlässig und kann nach langer Pause überraschen (2026-12-30).
-- Stoppen braucht eine Bestätigung, Umschalten der Sprache nicht: Stoppen trifft alle Listener, Umschalten muss schnell gehen und lässt sich sofort zurücknehmen (2026-12-30).
+- Der Operator kann das Original von Hand einschalten: Das automatische Passthrough erkennt nur Fehler und Zeitüberschreitungen, keine unsinnige Übersetzung. Listener, die die Source Language nicht verstehen, können das selbst schlecht beurteilen, und ein Klick hilft allen. Zurück geht es nur von Hand, weil nur der Operator beurteilen kann, ob die Übersetzung wieder stimmt (2026-12-30).
+- Stoppen braucht eine Bestätigung, Umschalten der Sprache und auf das Original nicht: Stoppen beendet die Session für alle, Umschalten muss schnell gehen und lässt sich sofort zurücknehmen (2026-12-30).
 - Der Befehl `session` bleibt unverändert: für Tests, Entwicklung und als Ausweichweg (2026-12-30).
