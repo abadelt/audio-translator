@@ -80,7 +80,10 @@ class _Cells:
         value = get_path(self.block, path)
         text = fmt(value, unit, digits)
         if self.base is not None:
-            text += fmt_diff(value, get_path(self.base, path), digits)
+            base = get_path(self.base, path)
+            if base is None and self.base and "passthrough" in path:
+                base = 0  # baseline from before Passthrough existed
+            text += fmt_diff(value, base, digits)
         return text
 
 
@@ -293,6 +296,7 @@ class ReportWriter:
                     c(("overview", "ok")),
                     c(("overview", "failed")),
                     c(("overview", "failed_pct"), "%", 1),
+                    c(("overview", "passthrough")),
                     *lag,
                 ]
             )
@@ -303,6 +307,7 @@ class ReportWriter:
                 "ok",
                 "failed",
                 "Anteil failed",
+                "passthrough",
                 "Start Median (s)",
                 "Start p95 (s)",
                 "Start Max (s)",
@@ -321,6 +326,48 @@ class ReportWriter:
             self.add(f"- {rec['label']}: {REC_STATUS_TEXT[rec['status']]}{reason}")
         if empties or others:
             self.add("")
+
+    def passthrough(self) -> None:
+        self.add("## Passthrough", "")
+        self.add(
+            "_Zeiträume, in denen das Original statt der Übersetzung lief. Ihre Segmente zählen "
+            "weder als `failed` noch in den Lag; das auslösende Segment zählt als `failed`._",
+            "",
+        )
+        base_total = find_scope(self.baseline, "total", "") if self.baseline is not None else None
+        if not self.r["total"]["passthrough"]["periods"] and not get_path(
+            base_total, ("passthrough", "periods")
+        ):
+            self.add("Kein Passthrough.", "")
+            return
+        rows = []
+        for kind, key, title in self.scopes():
+            c = self.cells(kind, key)
+            rows.append(
+                [
+                    title,
+                    c(("overview", "passthrough")),
+                    c(("passthrough", "periods")),
+                    c(("passthrough", "total_s"), "s", 1),
+                ]
+            )
+        self.table(["Ebene", "Segmente", "Zeiträume", "Gesamtdauer"], rows)
+        periods = [
+            [
+                rec["label"],
+                fmt(p["start_s"], digits=1),
+                fmt(p["end_s"], digits=1),
+                fmt(p["duration_s"], digits=1),
+                "; ".join(
+                    f"{r['stage']}: {r['reason']}".replace("|", "\\|")
+                    for r in (p, *p["more_reasons"])
+                ),
+            ]
+            for rec in self.r["recordings"]
+            for p in rec.get("passthrough_periods", [])
+        ]
+        if periods:
+            self.table(["Aufnahme", "Beginn (s)", "Ende (s)", "Dauer (s)", "Grund"], periods)
 
     def quality(self) -> None:
         self.add("## Qualität", "")
@@ -448,6 +495,7 @@ class ReportWriter:
         self.checks()
         self.target()
         self.overview()
+        self.passthrough()
         self.quality()
         self.breakdowns()
         self.minutes()

@@ -56,6 +56,10 @@ comparison shows the difference at every number and counts Lag median/p95 (start
 end-based), share of `failed`, BLEU, chrF and COMET on these levels; it is skipped with a
 warning when test set or engine config differ from the baseline's.
 
+Segments of a Passthrough period (PROJ-3) have their own column and count neither as `failed`
+nor in the Lag; the report also lists the periods with duration and reason. They are shown
+with the difference to the baseline, but no limit or tolerance applies to them.
+
 ### Recording
 
 | Field | Meaning |

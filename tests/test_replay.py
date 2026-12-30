@@ -123,6 +123,17 @@ def test_failed_segments_only_counted() -> None:
     assert all_failed["failed_pct"] == 100.0
 
 
+def test_passthrough_segments_counted_separately() -> None:
+    """PROJ-3 AK-30: neither ``failed`` nor in the Lag."""
+    rows = [row(1, 0, 1.0), row(2, 3, None, status="failed"),
+            row(3, 6, None, status="passthrough"),
+            row(4, 9, None, status="passthrough")]  # fmt: skip
+    ov = overview(rows)
+    assert (ov["segments"], ov["ok"], ov["failed"], ov["passthrough"]) == (4, 1, 1, 2)
+    assert ov["failed_pct"] == 25.0
+    assert ov["lag_start"]["max"] == 1.0
+
+
 def test_length_bands() -> None:
     """AK-11: bands < 1.5, 1.5 to < 3, 3 to < 5, >= 5 s."""
     rows = [row(1, 0, 1, length=1.49), row(2, 2, 2, length=1.5), row(3, 4, 3, length=3.0),
@@ -314,6 +325,48 @@ def test_limits_missed(tmp_path: Path) -> None:
     assert all("limit" in f and "actual" in f for f in failures)
     report = report_of(run_dir)
     assert "Grenze" in report and "0,1" in report
+
+
+def _outage_engines(tmp_path: Path) -> Path:
+    cfg = yaml.safe_load(ENGINES.read_text("utf-8"))
+    cfg["engines"]["translation"].update(
+        wordlist=str(REPO / "samples" / "wordlist-de-en.yaml"), fail_from_s=8, fail_until_s=16
+    )
+    path = tmp_path / "engines-outage.yaml"
+    path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    return path
+
+
+def test_passthrough_in_report(tmp_path: Path) -> None:
+    """PROJ-3 AK-30, AK-31: Segments counted separately, periods with duration and reason."""
+    engines = str(_outage_engines(tmp_path))
+    code, out, run_dir = run(write_run(tmp_path, [demo()], engine_config=engines))
+    assert code == 0, out
+    res = results_of(run_dir)
+    (rec,) = res["recordings"]
+    (period,) = rec["passthrough_periods"]
+    assert period["stage"] == "translation" and period["duration_s"] > 0
+    for block in (rec, res["channels"]["en"], res["total"]):
+        ov = block["overview"]
+        assert ov["failed"] == 1 and ov["passthrough"] > 0
+        assert ov["ok"] + ov["failed"] + ov["passthrough"] == ov["segments"]
+        assert block["passthrough"] == {"periods": 1, "total_s": period["duration_s"]}
+    section = report_of(run_dir).split("## Passthrough")[1].split("\n## ")[0]
+    assert "| 01-demo-de |" in section and "translation: " in section
+
+
+def test_no_passthrough_and_baseline_without_it(tmp_path: Path) -> None:
+    """PROJ-3 AK-32: a baseline from before Passthrough counts as 0."""
+    base = _baseline_from_run(tmp_path, [demo()])
+    data = json.loads(base.read_text("utf-8"))
+    for block in (*data["recordings"], *data["channels"].values(), data["total"]):
+        del block["passthrough"], block["overview"]["passthrough"]
+    old = tmp_path / "old-baseline.json"
+    old.write_text(json.dumps(data), encoding="utf-8")
+    code, out, run_dir = run(write_run(tmp_path, [demo()], baseline=str(old)))
+    assert code == 0, out
+    report = report_of(run_dir)
+    assert "Kein Passthrough." in report and "Δ neu" not in report
 
 
 def test_target_marked(tmp_path: Path) -> None:
