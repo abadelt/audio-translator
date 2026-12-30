@@ -382,6 +382,7 @@ def test_ak15_session_info_lists_channels_with_own_name_and_code() -> None:
         "state": "running",
         "channels": [{"id": "en", "name": "English", "code": "EN"}],
         "livekit_url": "ws://10.0.0.5:7880",
+        "session_id": "s1",  # PROJ-5: pages notice a new Session
     }
     assert response.headers["cache-control"] == "no-store"
 

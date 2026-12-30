@@ -303,6 +303,9 @@
     <p class="action-error" role="alert">{actionError}</p>
   {/if}
 
+  {#if !op}
+    <p role="status">Loading…</p>
+  {:else}
   <section class="controls" aria-label="Language and original audio">
     <fieldset class="switch" disabled={locked || languages.length < 2 || phase === 'stopping'}>
       <legend>Source Language: what the Speaker speaks now</legend>
@@ -561,6 +564,7 @@
         </section>
       </div>
     </div>
+  {/if}
   {/if}
 </div>
 
