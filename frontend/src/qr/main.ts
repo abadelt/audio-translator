@@ -1,8 +1,7 @@
 import { mount } from 'svelte'
-import './app.css'
-import App from './App.svelte'
+import QrPage from './QrPage.svelte'
 
-const app = mount(App, {
+const app = mount(QrPage, {
   target: document.getElementById('app')!,
 })
 

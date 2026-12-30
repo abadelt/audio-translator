@@ -10,7 +10,8 @@ Features are specified locally (`/write-spec`) and built by the Software Factory
 
 ## Run locally
 
-Needs uv, Node 22 and Docker.
+Needs uv, Node 22 and Docker (or the LiveKit binary from `scripts/fetch-livekit-server.sh`:
+pinned download on Linux, `livekit-server` from the PATH on macOS via `brew install livekit`).
 
 ```bash
 cp .env.example .env          # then set the values
@@ -25,6 +26,15 @@ Run a Session with fake engines (offline, no GPU), see [`config/README.md`](conf
 ```bash
 uv run audio-translator session --config config/demo-de-en.yaml          # real time, Ctrl+C stops
 uv run audio-translator session --config config/demo-de-en.yaml --fast   # simulated clock
+```
+
+Listen on a phone (PROJ-4): LiveKit plus a demo Session with the Listener page on port 8000
+(this machine only; for an event see [`docs/venue.md`](docs/venue.md)):
+
+```bash
+npm --prefix frontend run build
+scripts/dev-listeners.sh        # Listener page http://localhost:8000/, QR page /qr
+uv run audio-translator loadtest --url http://localhost:8000/ --listeners 20 --duration 30
 ```
 
 Replay a test set through the pipeline and get a Lag and quality report, see

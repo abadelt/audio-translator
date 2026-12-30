@@ -21,3 +21,4 @@ data/
 .vscode/
 .jbeval/
 .DS_Store
+.cache/

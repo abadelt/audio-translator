@@ -7,6 +7,8 @@ Example Session configs (YAML). Paths inside a config are relative to the config
 | `demo-de-en.yaml` | German sample audio (`samples/demo-de/`) → English, fake engines, offline |
 | `demo-en-de.yaml` | English sample audio (`samples/demo-en/`) → German, fake engines, offline |
 | `demo-de-en-outage.yaml` | like `demo-de-en.yaml`, but the translation fails from second 8 to 16: Passthrough and return (PROJ-3) |
+| `demo-de-en-listeners.yaml` | like `demo-de-en.yaml`, plus delivery to Listeners on this machine (PROJ-4) |
+| `livekit-venue.yaml` | not a Session config: the LiveKit server config for an event ([`docs/venue.md`](../docs/venue.md)) |
 
 ```bash
 uv run audio-translator session --config config/demo-de-en.yaml          # real time
@@ -15,7 +17,7 @@ uv run audio-translator session --config config/demo-de-en.yaml --fast   # simul
 
 Ctrl+C stops the Session (a second Ctrl+C aborts at once). Exit codes: `0` finished or
 stopped, `2` invalid config (nothing started, no records), `3` error during the Session
-(e.g. audio device lost).
+(e.g. audio device lost), `4` Listener delivery cannot start (nothing started, no records).
 
 ## Fields
 
@@ -36,6 +38,10 @@ stopped, `2` invalid config (nothing started, no records), `3` error during the 
 | `engines.<stage>.engine` | engine per stage: `vad`, `recognition`, `translation`, `synthesis`, `channel`; a built-in name or `module:factory` |
 | `output.speaker` | optional live output: `default`, device name/index or `simulated` |
 | `records.dir` | folder for the records (default `$AT_DATA_DIR/sessions` or `./data/sessions`) |
+| `listeners.enabled` | deliver the Language Channel to Listeners' phones over LiveKit (default `false`) |
+| `listeners.address` | host name or IP for the Listener page, its QR code and the phones' LiveKit connection; default: detected network address (all candidates are printed) |
+| `listeners.port` | port of the Listener page (default `$PORT`, else 8000) |
+| `listeners.wifi` | optional `ssid`, `password`, `security` (`WPA` default, `WEP`, `nopass`): Wi-Fi QR code as step 1 on the QR page |
 
 Real audio devices need the optional extra: `uv sync --extra audio` (PortAudio).
 
@@ -86,3 +92,23 @@ Segments in a row (cut after the start of Passthrough), the original ends, a ris
 tone sounds and the last of them is played as translation. `translation.txt` holds a marker
 line such as `[Passthrough 8.8–23.5 s: translation: ...]` before the Segments of the period.
 A failing VAD does not cause Passthrough.
+
+## Listener delivery (PROJ-4)
+
+With `listeners.enabled: true` the `session` command also serves, for as long as the Session
+runs, the Listener page (`http://<address>:<port>/`) and the QR page (`/qr`), and sends the
+Language Channel to a LiveKit server. It needs the environment variables `LIVEKIT_URL` (default
+`ws://localhost:7880`), `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, and the built frontend
+(`npm --prefix frontend run build`).
+
+Before the Session starts the command checks real time (no `--fast`, no `clock: simulated`), the
+address, the keys (the development keys only with a `localhost` address), the port and the LiveKit
+server (answer within 5 s, keys accepted). Any failure ends it with exit code `4` and no Records.
+Once running it prints the addresses and a QR code of the Listener page. If LiveKit fails during
+the Session, translation and Records go on; the log records `listener delivery: LiveKit connection
+lost` and `... connection back` once each, and delivery resumes by itself.
+
+Quick start on one machine: `scripts/dev-listeners.sh` (starts LiveKit and a 90-minute demo talk
+with a Passthrough from second 60 to 80). At an event: [`docs/venue.md`](../docs/venue.md).
+Load test with simulated Listeners: `uv run audio-translator loadtest --url http://<address>:<port>/
+[--listeners 200] [--duration 300]`.
