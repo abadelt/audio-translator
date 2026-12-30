@@ -70,13 +70,13 @@
         <ol lang="de">
           <li>Mit der Kamera den QR-Code scannen.</li>
           <li>Sprache wählen.</li>
-          <li>„Übersetzung hören" antippen.</li>
+          <li>„Übersetzung hören“ antippen.</li>
           <li>Kopfhörer benutzen.</li>
         </ol>
         <ol class="en" lang="en">
           <li>Scan the QR code with your camera.</li>
           <li>Choose your language.</li>
-          <li>Tap "Start listening".</li>
+          <li>Tap “Start listening”.</li>
           <li>Use headphones.</li>
         </ol>
         <p class="note">

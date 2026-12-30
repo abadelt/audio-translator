@@ -457,3 +457,10 @@ def test_ak2_session_without_delivery_needs_no_livekit(
     monkeypatch.delenv("LIVEKIT_API_KEY", raising=False)
     outcome = run_config(config_dict(tmp_path), tmp_path)
     assert outcome.status == "completed" and outcome.ok == 1
+
+
+def test_svg_title_is_escaped() -> None:
+    """A Wi-Fi name with markup must not turn the QR image into a script (XSS)."""
+    svg = qr.svg("x", "Wi-Fi QR code: <script>alert(1)</script>")
+    assert "<script>" not in svg
+    assert "&lt;script&gt;" in svg

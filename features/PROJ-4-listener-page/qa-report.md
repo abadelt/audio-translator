@@ -1,0 +1,105 @@
+# QA-Bericht: PROJ-4 Listener page (#7)
+
+**Spec:** [spec.md](spec.md) · **Design:** [design.md](design.md)
+**Getestet am:** 2026-12-30 · **Commit:** siehe PR (Checks in `factory-verify`)
+
+## Ergebnis
+**Produktionsreif:** Ja, mit manueller Prüfung von AK-36, AK-38, AK-39 und dem vollen Lasttest vor der ersten Veranstaltung
+- Akzeptanzkriterien: 35 von 39 automatisiert bestanden, 4 manuell zu prüfen (AK-36, AK-38, AK-39, voller Lasttest aus AK-32)
+- Bugs: Critical 0 · High 0 · Medium 0 · Low 0 (offen)
+
+**Offene Frage der Spec, ob die Factory einen echten LiveKit-Server starten kann:** Ja. Docker gibt es in der Factory nicht, aber das LiveKit-Programm in derselben Version wie in `docker-compose.yml` (1.14.1) wird im Installationsschritt heruntergeladen (`scripts/fetch-livekit-server.sh`, mit SHA-256-Prüfung). Alle Tests mit echter Auslieferung laufen damit in den Standard-Checks (Python mit dem LiveKit-SDK als simulierter Listener, Playwright mit Chromium als echter Browser). Fehlt das Programm lokal, werden diese Tests mit einem Hinweis übersprungen.
+
+## Akzeptanzkriterien
+
+### Start der Session mit Auslieferung
+- ✅ AK-1: `session` mit `listeners.enabled` liefert über LiveKit aus; ein simulierter Listener empfängt ≥ 95 % des Tons der Ausgabedatei (`test_ak1_session_delivers_the_channel_to_listeners`), der Browser hört ihn (E2E AK-17).
+- ✅ AK-2: Ohne `listeners` ist die Auslieferung aus; die Session läuft mit einem toten `LIVEKIT_URL` und ohne Schlüssel normal (`test_ak2_session_without_delivery_needs_no_livekit`), alle bisherigen Tests unverändert grün.
+- ✅ AK-3: LiveKit nicht erreichbar → Exit 4 nach < 10 s (Prüfung höchstens 5 s), Meldung nennt Adresse und `docker compose up -d livekit`, keine Records.
+- ✅ AK-4: Fehlende Schlüssel werden mit Namen genannt; falsche Schlüssel (Server mit eigenen Schlüsseln) → „do not match", ohne Werte; keine Records.
+- ✅ AK-5: `--fast` und `clock: simulated` → Abbruch „Listener delivery needs real time", keine Records.
+- ✅ AK-6: Belegter Port → Meldung nennt den Port, keine Records.
+- ✅ AK-7: Ohne Adresse wird die Netzwerkadresse ermittelt (nicht localhost), Seite und LiveKit-Adresse für Handys nutzen sie; im Terminal stehen alle Kandidaten und die gewählte (echter Lauf mit eigenen Schlüsseln + Unit-Test mit zwei Netzwerken).
+- ✅ AK-8: Adresse aus der Config wird unverändert verwendet (auch Hostnamen).
+- ✅ AK-9: Terminal zeigt Adresse der Listener-Seite, der QR-Seite und einen QR-Code.
+
+### QR-Seite
+- ✅ AK-10: Großer QR-Code (≥ 400 px bei 1920×1080), Adresse als Text, Anleitung de/en.
+- ✅ AK-11: Mit WLAN: Schritt 1 (links, nummeriert) mit WLAN-QR, Name und Passwort.
+- ✅ AK-12: Ohne WLAN-Angaben kein WLAN-Bereich.
+- ✅ AK-13: 1920×1080 ohne Scrollen, Druck als PDF = genau 1 A4-Seite; QR schwarz auf weiß.
+- ✅ AK-14: Beide QR-Codes aus dem Screenshot gelesen (jsQR) ergeben exakt die Adresse bzw. die WLAN-Daten mit `;`, `"`, `:`, `,`, `\`, Umlauten; zusätzlich zxing-Test mit Emoji/€.
+
+### Auswählen und Hören
+- ✅ AK-15: Kanalliste ohne Login mit „English" und „EN", auch bei einem Channel.
+- ✅ AK-16: Hörseite mit Channel-Name, Kopfhörer-Hinweis, „Übersetzung hören"; Audio pausiert, kein Status.
+- ✅ AK-17: Nach dem Antippen `Live` in < 3 s (gemessen ~0,4 s), Ton im Browser messbar, Schaltfläche „Übersetzung stoppen".
+- ✅ AK-18: Stoppen: Audio-Element pausiert und ohne Quelle in < 0,5 s; Neustart verbindet neu an der Live-Position.
+- ✅ AK-19: Ein Channel: keine „Sprache wechseln"; zwei Channels (API im Test simuliert): zweite, transparente Schaltfläche unter der Hauptschaltfläche, führt zur Kanalliste.
+- ✅ AK-20: de-DE → Deutsch, en-US → Englisch, fr-FR → Englisch; `<html lang>` passend.
+- ✅ AK-21: 360×640: Channel-Name, Status, Hauptschaltfläche ohne Scrollen sichtbar, alle Schaltflächen ≥ 56 px, keine horizontale Scrollleiste.
+- ✅ AK-22: axe-core (WCAG 2.0/2.1/2.2 A/AA) ohne Verstöße auf Kanalliste, Hörseite (Live, Originalton), Endseite, QR-Seite; Status als `role=status`/`aria-live`, Pille mit Symbol und Text.
+
+### Status
+- ✅ AK-23 / EC-2: In Sprechpausen bleibt `Live` bei Stille (die Session sendet durchgehend Stille).
+- ✅ AK-24: `Originalton` mit Hinweiszeile ≤ 2 s nach „passthrough started" im Log, zurück zu `Live` ≤ 2 s nach „translation back".
+- ✅ AK-25: Neuer Listener während Passthrough sieht nur `Originalton`, nie `Live`.
+- ✅ AK-26: Pausiert der Browser das Audio, zeigt kein gerendertes Bild `Live` bei pausierter Wiedergabe; die Seite spielt von selbst weiter. Verweigert der Browser das Weiterspielen, erscheint wieder „Übersetzung hören".
+
+### Verbindungsabbruch und Ende
+- ✅ AK-27: Netz weg (Browser offline) → `Verbindung verloren` ≤ 5 s, zurück zu `Live` ≤ 10 s ohne Antippen. Zusätzlich LiveKit-Absturz: `Verbindung verloren` ≤ 5 s.
+- ✅ AK-28: LiveKit-Absturz (SIGKILL) während der Session: Session endet normal, alle Segmente `ok`, Log hat „LiveKit connection lost" und „connection back" je genau einmal.
+- ✅ AK-29: Nach dem Neustart von LiveKit liefert die Session wieder aus (neuer Listener empfängt Ton) und die offene Seite spielt ohne Antippen weiter (≤ 15 s, gemessen ~6–7 s).
+- ✅ AK-30: Ende des Eingangs: letzter Ton vollständig beim Listener (≥ 95 % der Ausgabe, letzter Ton vor „ended"); Ctrl+C: Seite zeigt „Die Session ist beendet" ≤ 5 s, nicht `Verbindung verloren`.
+
+### Verzögerung, Last und Datenschutz
+- ✅ AK-31: Zusätzliche Verzögerung (Ausgabe der Session → Empfang beim Listener) im Median **175 ms** (Grenze 500 ms), App, LiveKit und Listener auf derselben Maschine.
+- ✅ AK-32 (klein) / ⏳ AK-32 (voll, manuell): `audio-translator loadtest` mit Bericht (verbunden, dauerhaft ausgefallen, Audioverlust %) und Exit-Code. Bewertungslogik getestet. Probelauf in der Factory: 200 Listener, 20 s, alle verbunden, 0 % Verlust. Der volle Lauf (200 Listener, 5 Minuten) gehört laut Spec auf die Veranstaltungsmaschine.
+- ✅ AK-33: Checks rufen den Lasttest nur mit 4 Listenern für 3 s auf.
+- ✅ AK-34: Listener-Schlüssel: nur abonnieren, kein Senden von Ton/Daten, `hidden`; im echten Lauf scheitert `publish_track`, und ein Listener sieht nur den Publisher, nicht den zweiten Listener.
+- ✅ AK-35: Keine Cookies (API und Browser), alle Anfragen nur an localhost; Log und Records enthalten weder Listener-Kennungen noch IP-Adressen; uvicorn-Zugriffslog ist aus.
+
+### Betrieb und manuelle Prüfung
+- ⏳ AK-36 (manuell): Anleitung `docs/venue.md` mit eigenen Schlüsseln, `docker-compose.venue.yml`, `config/livekit-venue.yaml` (mit dem LiveKit-Programm erfolgreich gestartet), Ports, Lasttest und WLAN-Hinweisen. Docker und ein Veranstaltungsnetz gibt es in der Factory nicht.
+- ✅ AK-37: Entwicklungsschlüssel mit Netzwerkadresse → Abbruch vor dem Start.
+- ⏳ AK-38 (manuell): iPhone (Safari) und Android (Chrome).
+- ⏳ AK-39 (manuell): 10 Minuten gesperrter Bildschirm.
+
+## Edge Cases
+- ⏳ EC-1: nicht abfangbar (wie in der Spec), WLAN-Schritt auf der QR-Seite vorhanden.
+- ✅ EC-2: siehe AK-23.
+- ✅ EC-3: Neu laden → Kanalliste, kein Ton ohne Antippen.
+- ✅ EC-4: Stoppen während `Verbindung verloren` → keine weiteren Versuche, nach Rückkehr von LiveKit kein Ton von selbst.
+- ✅ EC-5: Ohne Verbindung bleibt `Verbindung verloren` (die Seite kann das Ende nicht erfahren); im Code so umgesetzt, nicht eigens getestet.
+- ✅ EC-6: Browser ohne WebRTC → verständliche Meldung.
+- ✅ EC-7: Jeder Tab bekommt eine eigene Zufallskennung (Unit-Test: zwei Schlüssel, zwei Kennungen).
+- ✅ EC-8: Bei Fehlerende läuft derselbe Abschluss wie beim normalen Ende („Session beendet", Gründe nur im Log).
+- ✅ EC-9: Kein Netzwerk und keine Adresse → Abbruch mit Hinweis auf `listeners.address`.
+
+## Bugs
+Während der QA gefunden und behoben:
+- **B-1 (Medium, behoben):** Falsche LiveKit-Schlüssel wurden als „nicht erreichbar" gemeldet (LiveKit antwortet mit 401 als Text). Jetzt „keys do not match".
+- **B-2 (Medium, behoben):** WLAN-Namen mit Umlauten wurden von QR-Lesern falsch gelesen (ISO-8859-1). Jetzt UTF-8.
+- **B-3 (Low, behoben):** Der letzte Ton kam ~30 ms nach „Session beendet" an; die Session wartet nun 0,5 s.
+- **B-4 (Low, behoben):** `devkey`-Warnung von PyJWT im Terminal.
+
+## Sicherheit
+- Listener können nur hören (Schlüssel ohne Senderechte, verborgen); der Raumname ist zufällig pro Session; der Publisher-Schlüssel verlässt den Server nie.
+- Die geheimen LiveKit-Schlüssel stehen nur in der Umgebung, nie in Meldungen oder Logs (getestet).
+- Entwicklungsschlüssel werden im Netzwerkbetrieb abgelehnt (AK-37).
+- WLAN-Name/Passwort: in Svelte als Text, im SVG-Titel maskiert (Test gegen `<script>`).
+- Der Token-Endpunkt ist absichtlich ohne Anmeldung (Spec: wer im Netz ist, darf zuhören). Nicht begrenzt: viele Anfragen erzeugen nur Schlüssel, keine Daten.
+- Hinweis: LiveKits eigenes Log enthält Verbindungsdaten der Handys; `docs/venue.md` weist darauf hin.
+
+## Automatisierte Tests
+- Python (pytest): 189 Tests, davon neu 41 Unit-Tests (`tests/test_listeners_unit.py`) und 14 Tests mit echtem LiveKit-Server (`tests/test_listeners_livekit.py`, ~2 Minuten).
+- Frontend (Vitest): Statuslogik und Sprachwahl (15 Tests).
+- E2E (Playwright, Chromium, echte Session + LiveKit pro Testgruppe): 27 Tests in `e2e/listener.spec.ts`, `e2e/listener-outage.spec.ts`, `e2e/qr.spec.ts`, `e2e/smoke.spec.ts`.
+
+## Manuell vor der ersten Veranstaltung
+1. AK-36: `docs/venue.md` auf der Veranstaltungsmaschine durchgehen (Docker-Variante).
+2. AK-38/AK-39: iPhone und Android im selben WLAN, Kopfhörer, 10 Minuten gesperrt. Falls der Ton gesperrt abbricht: PROJ-18 (HTTPS) vorziehen.
+3. AK-32 voll: `uv run audio-translator loadtest --url http://<adresse>:8000/` (200 Listener, 5 Minuten).
+
+## Screenshots
+Siehe Pull Request.
