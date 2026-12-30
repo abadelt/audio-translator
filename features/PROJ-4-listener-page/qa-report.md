@@ -89,6 +89,9 @@ Aus dem Review vor dem Merge (alle behoben, mit Tests):
 - **R-3 (AK-32, behoben):** Der Lasttest vergleicht jetzt je Listener die empfangenen Pakete mit den erwarteten (50 Pakete/s für die verbundene Zeit, 0,5 s Anlaufzeit je Verbindung). Gemessen mit echtem LiveKit: ~50,2 Pakete/s. Listener ohne Ton oder ohne Statistik lassen den Test scheitern und stehen im Bericht (`Without audio`, `Without statistics`, mit Nummern), Statistikfehler stehen unter „Errors seen“.
 - **R-4 (behoben):** Startfehler nennen immer einen Grund. Bei Zeitüberschreitung: „no answer within 5 s (the server or its WebRTC ports are not reachable)“, sonst Text bzw. Name der Exception.
 
+Aus der Abnahme nach dem Review:
+- **A-3 (AK-32, behoben):** Ein bestandener Lasttest endete sporadisch mit Exit 134 (Rust-Panic im nativen LiveKit-SDK beim Prozessende, nachgestellt: 2 von 6 Läufen mit 30 Listenern). Ursache ist das Aufräumen des SDK beim normalen Beenden des Interpreters. Jetzt beendet sich der Prozess, sobald `livekit.rtc` geladen ist, nach dem Leeren von Ausgabe und Log direkt mit seinem Exit-Code (`os._exit`), ohne dieses Aufräumen. Das gilt für `loadtest` und ebenso für `session` mit Auslieferung (dort wurde die Panic nie gesehen, sie hängt aber an derselben Stelle). Danach: 12 von 12 Läufen mit 30 Listenern Exit 0, keine Panic. Tests: Unit-Test (Exit-Code 0/1 bleibt, Ausgabe in eine Pipe und Log gehen nicht verloren) und ein lokaler Test `pytest -m slow -k every_time` (5 Läufe mit 25 Listenern, alle Exit 0); der lokale Test gehört wegen AK-33 nicht zu den Checks.
+
 ## Sicherheit
 - Listener können nur hören (Schlüssel ohne Senderechte, verborgen); der Raumname ist zufällig pro Session; der Publisher-Schlüssel verlässt den Server nie.
 - Die geheimen LiveKit-Schlüssel stehen nur in der Umgebung, nie in Meldungen oder Logs (getestet).

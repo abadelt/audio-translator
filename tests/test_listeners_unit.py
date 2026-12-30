@@ -6,6 +6,8 @@ import asyncio
 import base64
 import json
 import socket
+import subprocess
+import sys
 from array import array
 from pathlib import Path
 from typing import Any
@@ -579,3 +581,25 @@ def test_preflight_names_a_missing_listener_page(
     monkeypatch.setattr(preflight, "FRONTEND_DIST", tmp_path / "no-dist")
     with pytest.raises(DeliveryError, match="Listener page is not built"):
         run_preflight(tmp_path, {"enabled": True, "address": "localhost"}, DEV_ENV)
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_ak32_exit_after_livekit_keeps_output_and_code(code: int) -> None:
+    """Review B-3: with livekit.rtc loaded the process ends without the native cleanup, but
+    the exit code stays and buffered output to a pipe is not lost."""
+    script = (
+        "import logging, sys\n"
+        "from livekit import rtc\n"
+        "from audio_translator.__main__ import _exit\n"
+        "logging.basicConfig(stream=sys.stderr)\n"
+        "print('report line')\n"
+        "logging.getLogger('x').warning('log line')\n"
+        f"_exit({code})\n"
+        "print('never')\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False
+    )
+    assert result.returncode == code
+    assert result.stdout == "report line\n"
+    assert "log line" in result.stderr

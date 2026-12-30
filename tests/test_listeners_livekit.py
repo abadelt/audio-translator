@@ -556,3 +556,47 @@ def test_ak32_load_test_without_a_session_fails() -> None:
     )
     assert result.returncode != 0
     assert "not reachable" in result.stderr
+
+
+def _loadtest(port: int, listeners: int, duration: int) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "audio_translator",
+            "loadtest",
+            "--url",
+            f"http://localhost:{port}/",
+            "--listeners",
+            str(listeners),
+            "--duration",
+            str(duration),
+        ],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+@pytest.mark.slow
+def test_ak32_passed_load_test_exits_0_every_time(
+    tmp_path: Path, livekit: LiveKitServer, sessions: Callable[..., SessionProcess]
+) -> None:
+    """Review B-3: a passed load test ended now and then with exit 134 (Rust panic at exit).
+
+    Local only (``pytest -m slow``): five runs with 25 Listeners each.
+    """
+    port = free_port()
+    config, _ = setup(tmp_path, LONGER * 6, {"enabled": True, "address": "localhost", "port": port})
+    session = sessions(config, livekit.env())
+    session.wait_for_line(r"Listener page:")
+    for _ in range(5):
+        result = _loadtest(port, 25, 8)
+        out = result.stdout + result.stderr
+        assert "Result: PASSED" in result.stdout, out
+        assert result.returncode == 0, out
+        assert "panicked" not in out
+    session.proc.send_signal(signal.SIGINT)
+    assert session.wait() == 0
