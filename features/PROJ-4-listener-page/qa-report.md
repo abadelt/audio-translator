@@ -92,9 +92,10 @@ Während der QA gefunden und behoben:
 - Hinweis: LiveKits eigenes Log enthält Verbindungsdaten der Handys; `docs/venue.md` weist darauf hin.
 
 ## Automatisierte Tests
-- Python (pytest): 189 Tests, davon neu 41 Unit-Tests (`tests/test_listeners_unit.py`) und 14 Tests mit echtem LiveKit-Server (`tests/test_listeners_livekit.py`, ~2 Minuten).
+- Python (pytest): 191 Tests, davon neu 41 Unit-Tests (`tests/test_listeners_unit.py`) und 14 Tests mit echtem LiveKit-Server (`tests/test_listeners_livekit.py`, ~2 Minuten).
 - Frontend (Vitest): Statuslogik und Sprachwahl (15 Tests).
 - E2E (Playwright, Chromium, echte Session + LiveKit pro Testgruppe): 27 Tests in `e2e/listener.spec.ts`, `e2e/listener-outage.spec.ts`, `e2e/qr.spec.ts`, `e2e/smoke.spec.ts`.
+- Frischer Checkout (Abnahme Runde 2, B-2): `frontend/dist` ist nicht im Repo und der Check `test` läuft vor `build`. Eine Session-Fixture (`frontend_built` in `tests/conftest.py`) baut die Listener-Seite deshalb bei Bedarf einmal vor den Listener-Tests. Geprüft: `frontend/dist` gelöscht, `uv run pytest` → 191 passed. Ein neuer Unit-Test prüft die Meldung, wenn die Seite fehlt.
 
 ## Manuell vor der ersten Veranstaltung
 1. AK-36: `docs/venue.md` auf der Veranstaltungsmaschine durchgehen (Docker-Variante).

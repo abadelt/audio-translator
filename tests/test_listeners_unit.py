@@ -29,6 +29,9 @@ from audio_translator.listeners.publisher import FRAME, ChannelFeed, Publisher
 from audio_translator.listeners.web import ListenerInfo
 from audio_translator.logs import SessionLog
 
+# Delivery checks need the built Listener page (fresh checkout: `test` runs before `build`).
+pytestmark = pytest.mark.usefixtures("frontend_built")
+
 
 def config_dict(tmp: Path, listeners: dict[str, Any] | None = None) -> dict[str, Any]:
     wav, script, _ = make_input(tmp / "in", "Guten Morgen.")
@@ -464,3 +467,11 @@ def test_svg_title_is_escaped() -> None:
     svg = qr.svg("x", "Wi-Fi QR code: <script>alert(1)</script>")
     assert "<script>" not in svg
     assert "&lt;script&gt;" in svg
+
+
+def test_preflight_names_a_missing_listener_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preflight, "FRONTEND_DIST", tmp_path / "no-dist")
+    with pytest.raises(DeliveryError, match="Listener page is not built"):
+        run_preflight(tmp_path, {"enabled": True, "address": "localhost"}, DEV_ENV)

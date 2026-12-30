@@ -28,6 +28,9 @@ from livekit_server import LiveKitServer, free_port
 
 from audio_translator.logs import LOGGER_NAME
 
+# Delivery checks need the built Listener page (fresh checkout: `test` runs before `build`).
+pytestmark = pytest.mark.usefixtures("frontend_built")
+
 SHORT = "Guten Morgen, liebe Kollegen. Das ist gut."
 LONGER = (
     "Guten Morgen, liebe Kolleginnen und Kollegen. Heute sprechen wir über das neue Projekt. "
