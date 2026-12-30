@@ -72,6 +72,8 @@ class LimitsSpec(_Model):
     lag_median_s: float | None = Field(default=None, gt=0)
     lag_p95_s: float | None = Field(default=None, gt=0)
     failed_max_pct: float | None = Field(default=None, ge=0, le=100)
+    passthrough_max_pct: float | None = Field(default=None, ge=0, le=100)
+    """Share of the audio time in Passthrough (an outage may cut hardly any Segments)."""
     bleu_min: float | None = Field(default=None, ge=0)
     chrf_min: float | None = Field(default=None, ge=0)
     comet_min: float | None = None

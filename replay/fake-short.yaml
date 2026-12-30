@@ -28,9 +28,10 @@ testset:
 
 engine_config: engines-fake.yaml
 
-# Fake runs check only the baseline and the share of failed Segments. The Lag target
+# Fake runs check only the baseline, failed Segments and Passthrough. The Lag target
 # (median <= 3 s, p95 <= 5 s) is always shown in the report, but is no limit here.
 limits:
   failed_max_pct: 0
+  passthrough_max_pct: 0
 
 baseline: fake-short.baseline.json

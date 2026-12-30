@@ -70,8 +70,9 @@ _Begriffe wie **Session**, **Segment**, **Language Channel**, **Passthrough**, *
 
 ### Replay-Report (Carry-over zu PROJ-2)
 - [ ] AK-30: Angenommen ein Replay-Lauf mit Passthrough, wenn der Report geöffnet wird, dann zeigt die Lag-Übersicht pro Language Channel, pro Aufnahme und gesamt die Anzahl `passthrough`-Segmente in einer eigenen Spalte; sie zählen weder als `failed` (auch nicht im Anteil `failed`) noch in den Lag.
-- [ ] AK-31: Angenommen ein Replay-Lauf mit Passthrough, wenn der Report geöffnet wird, dann zeigt ein Abschnitt „Passthrough" auf denselben Ebenen Anzahl und Gesamtdauer der Zeiträume und listet jeden Zeitraum mit Aufnahme, Beginn, Ende, Dauer, Stufe und Grund; die Ergebnisdatei enthält dieselben Angaben. Ohne Passthrough steht dort „Kein Passthrough.".
+- [ ] AK-31: Angenommen ein Replay-Lauf mit Passthrough, wenn der Report geöffnet wird, dann zeigt ein Abschnitt „Passthrough" auf denselben Ebenen Anzahl, Gesamtdauer und Anteil der Zeiträume an der Audiodauer und listet jeden Zeitraum mit Aufnahme, Beginn, Ende, Dauer, Stufe und Grund; die Ergebnisdatei enthält dieselben Angaben. Ohne Passthrough steht dort „Kein Passthrough.".
 - [ ] AK-32: Angenommen eine Baseline aus der Zeit vor PROJ-3 (ohne Passthrough-Angaben), wenn ein Lauf damit verglichen wird, dann gelten ihre Passthrough-Zahlen als 0. Passthrough-Zahlen zeigen nur den Unterschied und zählen nicht als Verschlechterung.
+- [ ] AK-33: Angenommen eine Grenze `passthrough_max_pct` in der Run-Config (optional, Anteil der Audiodauer in Passthrough), wenn sie überschritten wird, dann nennt der Report sie mit Soll und Ist und der Harness endet mit Exit-Code ungleich 0, auch wenn kein Segment `failed` ist (z. B. Ausfall der Erkennung). Für die beiden Fake-Testsätze gilt 0.
 
 ## Edge Cases
 - EC-1: Ausfall ab Sekunde 0, alle Segmente schlagen fehl: Der Channel ist von Anfang bis Ende in Passthrough, die Ausgabe ist der Hinweiston und danach das ganze Original leiser, Exit-Code 0 (ersetzt PROJ-1 EC-7, wo die Ausgabe Stille war).

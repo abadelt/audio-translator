@@ -88,7 +88,9 @@ def _scope_block(
     refs: Sequence[str],
     comet: dict[str, Any],
     periods: Sequence[dict[str, Any]],
+    audio_s: float,
 ) -> dict[str, Any]:
+    passthrough_s = sum(p["duration_s"] or 0.0 for p in periods)
     q: dict[str, Any] = {"has_reference": bool(refs), "bleu": None, "chrf": None}
     if refs:
         q["bleu"] = quality.bleu(hyps, refs)
@@ -98,7 +100,8 @@ def _scope_block(
         "overview": overview(rows),
         "passthrough": {
             "periods": len(periods),
-            "total_s": round(sum(p["duration_s"] or 0.0 for p in periods), 3),
+            "total_s": round(passthrough_s, 3),
+            "share_pct": round(100.0 * passthrough_s / audio_s, 4) if audio_s > 0 else 0.0,
         },
         "by_cut_reason": by_cut_reason(rows),
         "by_length": by_length(rows),
@@ -174,6 +177,7 @@ LIMITS: tuple[tuple[str, tuple[str, ...], str, int], ...] = (
     ("lag_median_s", ("overview", "lag_start", "median"), "Lag Median (startbasiert)", 1),
     ("lag_p95_s", ("overview", "lag_start", "p95"), "Lag p95 (startbasiert)", 1),
     ("failed_max_pct", ("overview", "failed_pct"), "Anteil failed (%)", 1),
+    ("passthrough_max_pct", ("passthrough", "share_pct"), "Anteil Passthrough (% der Zeit)", 1),
     ("bleu_min", ("quality", "bleu"), "BLEU", -1),
     ("chrf_min", ("quality", "chrf"), "chrF", -1),
     ("comet_min", ("quality", "comet"), "COMET", -1),
@@ -324,6 +328,7 @@ def evaluate(
             refs,
             comet_info(comet_by.get(entry["label"]), bool(ref)),
             entry["passthrough_periods"],
+            entry["audio_s"],
         )
         entry.update(block)
         entry["target"] = _target(block, target)
@@ -339,6 +344,7 @@ def evaluate(
             [" ".join(run.recording.translation_ref or []) for run, _ in with_ref],
             comet_info(comet_channel.get(lang), bool(with_ref)),
             [p for _, e in group for p in e["passthrough_periods"]],
+            sum(e["audio_s"] for _, e in group),
         )
         block["target"] = _target(block, target)
         channels[lang] = block
@@ -351,6 +357,7 @@ def evaluate(
         [" ".join(run.recording.translation_ref or []) for run, _ in with_ref],
         comet_info(comet_total, bool(with_ref)),
         [p for _, e in evaluated for p in e["passthrough_periods"]],
+        sum(e["audio_s"] for _, e in evaluated),
     )
     total["target"] = _target(total, target)
 

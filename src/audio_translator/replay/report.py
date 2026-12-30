@@ -349,9 +349,10 @@ class ReportWriter:
                     c(("overview", "passthrough")),
                     c(("passthrough", "periods")),
                     c(("passthrough", "total_s"), "s", 1),
+                    c(("passthrough", "share_pct"), "%", 1),
                 ]
             )
-        self.table(["Ebene", "Segmente", "Zeiträume", "Gesamtdauer"], rows)
+        self.table(["Ebene", "Segmente", "Zeiträume", "Gesamtdauer", "Anteil der Zeit"], rows)
         periods = [
             [
                 rec["label"],

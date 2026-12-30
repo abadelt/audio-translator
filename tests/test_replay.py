@@ -327,11 +327,10 @@ def test_limits_missed(tmp_path: Path) -> None:
     assert "Grenze" in report and "0,1" in report
 
 
-def _outage_engines(tmp_path: Path) -> Path:
+def _outage_engines(tmp_path: Path, stage: str = "translation") -> Path:
     cfg = yaml.safe_load(ENGINES.read_text("utf-8"))
-    cfg["engines"]["translation"].update(
-        wordlist=str(REPO / "samples" / "wordlist-de-en.yaml"), fail_from_s=8, fail_until_s=16
-    )
+    cfg["engines"]["translation"]["wordlist"] = str(REPO / "samples" / "wordlist-de-en.yaml")
+    cfg["engines"][stage].update(fail_from_s=8, fail_until_s=16)
     path = tmp_path / "engines-outage.yaml"
     path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     return path
@@ -350,9 +349,27 @@ def test_passthrough_in_report(tmp_path: Path) -> None:
         ov = block["overview"]
         assert ov["failed"] == 1 and ov["passthrough"] > 0
         assert ov["ok"] + ov["failed"] + ov["passthrough"] == ov["segments"]
-        assert block["passthrough"] == {"periods": 1, "total_s": period["duration_s"]}
+        assert block["passthrough"]["periods"] == 1
+        assert block["passthrough"]["total_s"] == period["duration_s"]
+        share = 100 * period["duration_s"] / rec["audio_s"]
+        assert block["passthrough"]["share_pct"] == pytest.approx(share, abs=0.01)
     section = report_of(run_dir).split("## Passthrough")[1].split("\n## ")[0]
     assert "| 01-demo-de |" in section and "translation: " in section
+
+
+def test_passthrough_limit(tmp_path: Path) -> None:
+    """PROJ-3 AK-33: a recognition outage has no failed Segment, but misses this limit."""
+    engines = str(_outage_engines(tmp_path, "recognition"))
+    for limit, expected in ((0, harness.EXIT_FAILED), (100, 0)):
+        limits = {"failed_max_pct": 0, "passthrough_max_pct": limit}
+        folder = tmp_path / str(limit)
+        folder.mkdir()
+        code, out, run_dir = run(write_run(folder, [demo()], engine_config=engines, limits=limits))
+        assert code == expected, out
+        res = results_of(run_dir)
+        assert res["total"]["overview"]["failed"] == 0
+        metrics = {f["metric"] for f in res["checks"]["limit_failures"]}
+        assert metrics == ({"Anteil Passthrough (% der Zeit)"} if expected else set())
 
 
 def test_no_passthrough_and_baseline_without_it(tmp_path: Path) -> None:

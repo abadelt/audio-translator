@@ -19,9 +19,10 @@ testset:
 
 engine_config: long-talk/engines.yaml
 
-# As for the short fake test set: baseline and failed share only, Lag target shown.
+# As for the short fake test set: baseline, failed and Passthrough share only, Lag target shown.
 limits:
   failed_max_pct: 0
+  passthrough_max_pct: 0
   memory_growth_max_pct: 25
 
 baseline: long-talk.baseline.json
