@@ -57,7 +57,7 @@
 - ✅ AK-32 (klein) / ⏳ AK-32 (voll, manuell): `audio-translator loadtest` mit Bericht (verbunden, dauerhaft ausgefallen, Audioverlust %) und Exit-Code. Bewertungslogik getestet. Probelauf in der Factory: 200 Listener, 20 s, alle verbunden, 0 % Verlust. Der volle Lauf (200 Listener, 5 Minuten) gehört laut Spec auf die Veranstaltungsmaschine.
 - ✅ AK-33: Checks rufen den Lasttest nur mit 4 Listenern für 3 s auf.
 - ✅ AK-34: Listener-Schlüssel: nur abonnieren, kein Senden von Ton/Daten, `hidden`; im echten Lauf scheitert `publish_track`, und ein Listener sieht nur den Publisher, nicht den zweiten Listener.
-- ✅ AK-35: Keine Cookies (API und Browser), alle Anfragen nur an localhost; Log und Records enthalten weder Listener-Kennungen noch IP-Adressen; uvicorn-Zugriffslog ist aus.
+- ✅ AK-35: Keine Cookies (API und Browser), alle Anfragen nur an localhost; Log und Records enthalten weder Listener-Kennungen noch IP-Adressen; uvicorn-Zugriffslog ist aus. Die Listener-Seite verbindet sich ohne STUN-/TURN-Server (`iceServers: []`), die von LiveKit angebotenen öffentlichen STUN-Server (Google, Twilio) werden nicht benutzt (E2E-Test prüft die ICE-Konfiguration jeder Verbindung im Browser; Review-Punkt 5).
 
 ### Betrieb und manuelle Prüfung
 - ⏳ AK-36 (manuell): Anleitung `docs/venue.md` mit eigenen Schlüsseln, `docker-compose.venue.yml`, `config/livekit-venue.yaml` (mit dem LiveKit-Programm erfolgreich gestartet), Ports, Lasttest und WLAN-Hinweisen. Docker und ein Veranstaltungsnetz gibt es in der Factory nicht.

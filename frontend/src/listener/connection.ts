@@ -26,6 +26,12 @@ const WATCH_MS = 1000
 const STALL_MS = 2000
 /** No packets for this long although LiveKit reports "connected": connect anew. */
 const RECONNECT_AFTER_MS = 8000
+/**
+ * No STUN or TURN servers (AK-35): LiveKit offers public ones (Google, Twilio) by default, which
+ * would show a Listener's public IP address to third parties. In the venue network the phone
+ * reaches the server directly over its host candidate, so none are needed.
+ */
+const RTC_CONFIG: RTCConfiguration = { iceServers: [] }
 
 export class ListenerConnection {
   private snap: Snapshot = { ...initialSnapshot }
@@ -123,7 +129,7 @@ export class ListenerConnection {
       room = new Room({ adaptiveStream: false, dynacast: false, webAudioMix: false })
       this.room = room
       this.wire(room, generation)
-      await room.connect(livekit_url, token, { autoSubscribe: false })
+      await room.connect(livekit_url, token, { autoSubscribe: false, rtcConfig: RTC_CONFIG })
       if (stale()) {
         void room.disconnect()
         return

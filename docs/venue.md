@@ -125,7 +125,9 @@ loss is below 1 %. The standard checks only run it with a few Listeners for a fe
 
 ## 8. Privacy
 
-The pages set no cookies and load nothing from the internet. Neither the log nor the Records
+The pages set no cookies and load nothing from the internet. They also use no STUN or TURN
+servers: LiveKit offers public ones (Google, Twilio) by default, the Listener page ignores them,
+so no third party sees a phone's IP address. Phones reach LiveKit directly in the venue Wi-Fi. Neither the log nor the Records
 contain IP addresses or anything else about Listeners; each connection gets a random identity
 that is not stored. LiveKit's own log (its container or terminal) does contain connection details
 of phones: do not keep it after the event.
