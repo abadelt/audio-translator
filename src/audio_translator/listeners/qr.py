@@ -26,7 +26,8 @@ def wifi_payload(wifi: WifiSection) -> str:
 
 
 def _make(payload: str) -> segno.QRCode:
-    return segno.make_qr(payload, error="m")
+    # UTF-8 without an ECI header: what phone cameras expect for umlauts and emoji
+    return segno.make_qr(payload, error="m", encoding="utf-8")
 
 
 def svg(payload: str, title: str) -> str:

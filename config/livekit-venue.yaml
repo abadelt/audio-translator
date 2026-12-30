@@ -1,0 +1,10 @@
+# LiveKit server config for a real event (PROJ-4, docs/venue.md).
+# Keys do NOT go here: they come from LIVEKIT_KEYS ("<key>: <secret>"), see docker-compose.venue.yml.
+port: 7880                 # signalling (HTTP/WebSocket), phones connect here
+rtc:
+  tcp_port: 7881           # WebRTC over TCP (fallback)
+  udp_port: 7882           # WebRTC over UDP, one port for all Listeners
+  use_external_ip: false   # venue network only, no STUN lookup on the internet
+  # node_ip is set with NODE_IP (the address the session command prints)
+logging:
+  level: info

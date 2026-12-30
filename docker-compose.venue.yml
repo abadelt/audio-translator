@@ -1,0 +1,17 @@
+# LiveKit server for a real event: own keys, reachable from phones in the venue network.
+# See docs/venue.md. Needs in .env: LIVEKIT_API_KEY, LIVEKIT_API_SECRET, LIVEKIT_NODE_IP.
+#   docker compose -f docker-compose.venue.yml up -d
+services:
+  livekit:
+    image: livekit/livekit-server:v1.14.1
+    command: --config /etc/livekit.yaml
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY in .env}: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET in .env}"
+      NODE_IP: "${LIVEKIT_NODE_IP:?set LIVEKIT_NODE_IP in .env (address of this machine in the venue network)}"
+    volumes:
+      - ./config/livekit-venue.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880"          # signalling
+      - "7881:7881"          # WebRTC over TCP
+      - "7882:7882/udp"      # WebRTC over UDP
+    restart: unless-stopped

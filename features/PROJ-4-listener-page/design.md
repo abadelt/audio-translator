@@ -108,3 +108,15 @@ Ja, weil die Listener-Seite Zugangsschlüssel für LiveKit braucht (sie dürfen 
 - **Ton verwerfen, solange LiveKit weg ist** | **Alternative:** puffern und nachliefern | **Abwägung:** Die Spec verlangt die Live-Position; Puffern würde Listener dauerhaft verzögern. (2026-12-30)
 - **Entwicklungsschlüssel nur mit localhost** | **Alternative:** nur warnen | **Abwägung:** AK-37 verlangt den Abbruch; für die Entwicklung reicht `address: localhost`. (2026-12-30)
 - **Status erst nach „Übersetzung hören"** | **Alternative:** schon vor dem Start mit LiveKit verbinden und den Status zeigen | **Abwägung:** Vor dem Start gibt es keine Wiedergabe, ein `Live` wäre irreführend (AK-26); nach dem Antippen erscheint bei Passthrough sofort `Originalton` (AK-25). (2026-12-30)
+
+## Umsetzung
+
+- **Backend:** neues Paket `src/audio_translator/listeners/` (Startprüfungen, Netzwerkadresse, QR-Codes, Publisher mit Audio-Feed, Web-API, Ablaufsteuerung, Lasttest). Der `session`-Befehl startet mit `listeners.enabled` zuerst die Prüfungen, dann die LiveKit-Verbindung, dann die Records, dann den Web-Server; Exit-Code 4, wenn die Auslieferung nicht starten kann. Die Session meldet Beginn und Ende von Passthrough über einen kleinen Rückruf (`on_passthrough`); sonst ist die Pipeline unverändert.
+- **Frontend:** zwei Einstiege (`index.html` → Listener-Seite, `qr.html` → QR-Seite). Der Status wird aus Beobachtungen abgeleitet (verbunden, Tonspur da, Pakete kommen an, Wiedergabe läuft, Attribute des Publishers) und ist als reine Funktion getestet.
+- **Abweichungen vom Plan:**
+  - livekit-Python-SDK 1.1.x statt 1.4: COMET (Extra `comet`) verlangt protobuf < 5, neuere SDK-Versionen protobuf ≥ 5.
+  - Der Publisher braucht das Recht, eigene Attribute zu setzen; Listener haben es nicht.
+  - Nach dem letzten Ton wartet die Session 0,5 s, bevor sie „beendet" meldet, damit die Pufferspeicher der Handys den letzten Ton noch abspielen.
+  - QR-Codes in UTF-8 ohne ECI, weil Handy-Kameras Umlaute sonst falsch lesen.
+  - `.factory/setup.json`: `install` holt das LiveKit-Programm, `dev` startet `scripts/dev-listeners.sh` (LiveKit plus 90-Minuten-Demo mit Passthrough von Sekunde 60 bis 80).
+- **Betrieb:** `docs/venue.md`, `docker-compose.venue.yml`, `config/livekit-venue.yaml`.

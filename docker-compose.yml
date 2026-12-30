@@ -1,7 +1,7 @@
 # LiveKit server for Listener audio (WebRTC SFU), local development only.
 # Dev mode uses the well-known key "devkey" / secret "secret", so the ports are published on
 # loopback only. Real events (phones on the venue network) need real keys from the environment
-# and LAN-reachable ports: that deployment setup comes with PROJ-4.
+# and LAN-reachable ports: use docker-compose.venue.yml (docs/venue.md).
 services:
   livekit:
     image: livekit/livekit-server:v1.14.1

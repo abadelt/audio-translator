@@ -12,9 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import warnings
 from array import array
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -36,14 +35,6 @@ RETRY_S = 2.0
 CONNECT_TIMEOUT_S = 5.0
 PUBLISHER_IDENTITY = "audio-translator"
 TOKEN_TTL = timedelta(hours=24)
-
-
-@contextlib.contextmanager
-def _quiet_keys() -> Iterator[None]:
-    """Short keys (the development keys) are refused on the network anyway (AK-37)."""
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="The HMAC key is")
-        yield
 
 
 class ChannelFeed:
@@ -150,10 +141,6 @@ class Publisher:
     # --- tokens -----------------------------------------------------------------------
 
     def _token(self) -> str:
-        with _quiet_keys():
-            return self._publisher_token()
-
-    def _publisher_token(self) -> str:
         from livekit import api
 
         grants = api.VideoGrants(
@@ -175,10 +162,6 @@ class Publisher:
 
     def listener_token(self, identity: str) -> str:
         """Listen only: no audio, no data, hidden from everyone else (AK-34)."""
-        with _quiet_keys():
-            return self._listener_token(identity)
-
-    def _listener_token(self, identity: str) -> str:
         from livekit import api
 
         grants = api.VideoGrants(
