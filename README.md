@@ -10,8 +10,8 @@ Features are specified locally (`/write-spec`) and built by the Software Factory
 
 ## Run locally
 
-Needs uv, Node 22 and Docker (or, on Linux, the LiveKit binary from
-`scripts/fetch-livekit-server.sh`).
+Needs uv, Node 22 and Docker (or the LiveKit binary from `scripts/fetch-livekit-server.sh`:
+pinned download on Linux, `livekit-server` from the PATH on macOS via `brew install livekit`).
 
 ```bash
 cp .env.example .env          # then set the values

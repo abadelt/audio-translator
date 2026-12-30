@@ -38,7 +38,8 @@ set -a; . ./.env; set +a
 docker compose -f docker-compose.venue.yml up -d
 ```
 
-Without Docker (Linux): the pinned binary from the release page, checked by checksum:
+Without Docker: on Linux the pinned binary from the release page, checked by checksum; on macOS
+`livekit-server` from the PATH (`brew install livekit`):
 
 ```bash
 set -a; . ./.env; set +a

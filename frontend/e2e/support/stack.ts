@@ -6,17 +6,33 @@ import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 
 export const REPO = resolve(import.meta.dirname, '..', '..', '..')
+
+/** `livekit-server` from the PATH (macOS: Homebrew), like scripts/fetch-livekit-server.sh. */
+function onPath(): string | undefined {
+  return (process.env.PATH ?? '')
+    .split(delimiter)
+    .filter((dir) => !!dir)
+    .map((dir) => join(dir, 'livekit-server'))
+    .find((p) => existsSync(p))
+}
 
 export function livekitBinary(): string {
   const candidates = [
     process.env.LIVEKIT_SERVER_BIN,
     join(REPO, '.cache', 'livekit-server', '1.14.1', 'livekit-server'),
+    onPath(),
   ].filter((p): p is string => !!p)
   const found = candidates.find((p) => existsSync(p))
-  if (!found) throw new Error('LiveKit server binary missing: run scripts/fetch-livekit-server.sh')
+  if (!found) {
+    const hint =
+      process.platform === 'darwin'
+        ? 'install it with: brew install livekit'
+        : 'run scripts/fetch-livekit-server.sh'
+    throw new Error(`LiveKit server binary missing: ${hint}`)
+  }
   return found
 }
 

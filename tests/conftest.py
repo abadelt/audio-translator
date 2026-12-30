@@ -41,7 +41,7 @@ def livekit_factory(tmp_path: Path) -> Iterator[Callable[..., LiveKitServer]]:
     if binary is None:
         pytest.skip(
             "LiveKit server binary missing: run scripts/fetch-livekit-server.sh "
-            "(or set LIVEKIT_SERVER_BIN)"
+            "(macOS: brew install livekit; or set LIVEKIT_SERVER_BIN)"
         )
     servers: list[LiveKitServer] = []
 
