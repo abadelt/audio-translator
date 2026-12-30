@@ -27,6 +27,14 @@ uv run audio-translator session --config config/demo-de-en.yaml          # real 
 uv run audio-translator session --config config/demo-de-en.yaml --fast   # simulated clock
 ```
 
+Replay a test set through the pipeline and get a Lag and quality report, see
+[`replay/README.md`](replay/README.md):
+
+```bash
+uv run audio-translator replay run replay/fake-short.yaml     # short fake test set (also in the checks)
+uv run audio-translator replay run replay/long-talk.yaml      # generated 90-minute talk, both directions
+```
+
 Sample input lives in `samples/` (synthetic audio, regenerate with
 `uv run python -m audio_translator.samples samples`). Records go to `data/sessions/`.
 
