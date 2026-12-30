@@ -119,9 +119,10 @@ uv run audio-translator loadtest --url http://192.168.1.20:8000/                
 uv run audio-translator loadtest --url http://192.168.1.20:8000/ --listeners 300 --duration 600
 ```
 
-It reports how many simulated Listeners connected, how many failed permanently, and the audio
-loss in percent. It passes (exit code 0) only if all connected, none failed permanently and the
-loss is below 1 %. The standard checks only run it with a few Listeners for a few seconds.
+It reports how many simulated Listeners connected, how many failed permanently, which ones got
+no audio or no statistics, which ones needed longer than 10 s to connect, and the audio loss in
+percent. It passes (exit code 0) only if all connected, none failed permanently, all got audio
+and statistics, none was slow to connect and the loss is below 1 %; otherwise exit code 1. The standard checks only run it with a few Listeners for a few seconds.
 
 ## 8. Privacy
 

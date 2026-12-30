@@ -10,6 +10,11 @@ channel sends one packet every 20 ms (no DTX), so a Listener connected for ``up_
 should get about 50 packets per second. Missing = packets lost on the way, packets that
 never arrived while connected (no audio), and the packets missed while not connected.
 A Listener without any audio or without statistics fails the test and is named in the report.
+
+A connection attempt that takes longer than ``CONNECT_TIMEOUT_S`` also fails the test and is
+named in the report ("Slow to connect"). The running ``room.connect`` is never cancelled: if
+it is cut off, LiveKit's native library waits in vain for the Room to get ready and ends the
+whole process (``FFI Panic … ReadyForRoomEventRequest``, exit 143) before any report.
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ import contextlib
 import json
 import sys
 import time
+from collections.abc import Coroutine
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urljoin
@@ -30,6 +36,8 @@ if TYPE_CHECKING:
 
 RETRY_S = 2.0
 CONNECT_TIMEOUT_S = 10.0
+LATE_CONNECT_WAIT_S = 30.0
+"""How long after the end of the test a slow ``room.connect`` may still finish."""
 MAX_LOSS_PCT = 1.0
 PACKETS_PER_S = 50.0
 """The channel's Opus packets per second (20 ms frames, DTX off in the publisher)."""
@@ -56,6 +64,8 @@ class ListenerResult:
     """Time without a connection after the first one (missed audio)."""
     stats_missing: int = 0
     """Connections whose statistics could not be read (audio unknown)."""
+    slow_connects: int = 0
+    """Connection attempts that took longer than ``CONNECT_TIMEOUT_S``."""
     errors: list[str] = field(default_factory=list)
 
     @property
@@ -105,6 +115,11 @@ class Report:
         return [i for i, r in enumerate(self.results, 1) if r.stats_missing]
 
     @property
+    def slow_to_connect(self) -> list[int]:
+        """Listeners (numbered from 1) with a connection attempt over ``CONNECT_TIMEOUT_S``."""
+        return [i for i, r in enumerate(self.results, 1) if r.slow_connects]
+
+    @property
     def loss_pct(self) -> float:
         received = sum(r.received for r in self.results)
         missing = sum(r.lost + r.not_arrived + r.missed for r in self.results)
@@ -120,6 +135,7 @@ class Report:
             and self.failed == 0
             and not self.without_audio
             and not self.without_stats
+            and not self.slow_to_connect
             and self.loss_pct < MAX_LOSS_PCT
         )
 
@@ -133,9 +149,10 @@ class Report:
             f"Reconnects:         {sum(r.reconnects for r in self.results)}",
             f"Without audio:      {_numbers(self.without_audio)}",
             f"Without statistics: {_numbers(self.without_stats)}",
+            f"Slow to connect:    {_numbers(self.slow_to_connect)} (limit {CONNECT_TIMEOUT_S:g} s)",
             f"Audio loss:         {self.loss_pct:.2f} % (limit < {MAX_LOSS_PCT:g} %)",
             f"Result: {verdict} (needs: all connected, none failed permanently, "
-            f"all with audio and statistics, loss < {MAX_LOSS_PCT:g} %)",
+            f"all with audio and statistics, none slow to connect, loss < {MAX_LOSS_PCT:g} %)",
         ]
         errors = sorted({e for r in self.results for e in r.errors})
         if errors:
@@ -205,13 +222,12 @@ async def _one_listener(
         began = time.monotonic()
         try:
             token = await _get_json(http, "POST", urljoin(base, "api/token"), {"channel": channel})
-            await asyncio.wait_for(
+            await _connect(
                 room.connect(
-                    token["livekit_url"],
-                    token["token"],
-                    rtc.RoomOptions(auto_subscribe=True),
+                    token["livekit_url"], token["token"], rtc.RoomOptions(auto_subscribe=True)
                 ),
-                CONNECT_TIMEOUT_S,
+                end_at,
+                result,
             )
             await asyncio.wait_for(subscribed.wait(), CONNECT_TIMEOUT_S)
         except Exception as exc:
@@ -239,6 +255,29 @@ async def _one_listener(
             return
         with contextlib.suppress(Exception):
             await room.disconnect()
+
+
+_pending_connects: set[asyncio.Task[None]] = set()
+"""Connects still running after the test; kept referenced, never cancelled."""
+
+
+async def _connect(connecting: Coroutine[Any, Any, None], end_at: float, r: ListenerResult) -> None:
+    """Wait for ``room.connect`` without ever cancelling it (see the module docstring).
+
+    Over ``CONNECT_TIMEOUT_S`` the attempt counts as slow; the connection is still awaited
+    (at most until ``LATE_CONNECT_WAIT_S`` after the end) and then used or closed as usual.
+    """
+    task = asyncio.ensure_future(connecting)
+    done, _ = await asyncio.wait({task}, timeout=CONNECT_TIMEOUT_S)
+    if not done:
+        r.slow_connects += 1
+        r.errors.append(f"connect took longer than {CONNECT_TIMEOUT_S:g} s")
+        late = max(end_at - time.monotonic(), 0.0) + LATE_CONNECT_WAIT_S
+        done, _ = await asyncio.wait({task}, timeout=late)
+        if not done:
+            _pending_connects.add(task)
+            raise TimeoutError(f"connect still not done {LATE_CONNECT_WAIT_S:g} s after the end")
+    task.result()
 
 
 async def _collect(room: rtc.Room, result: ListenerResult) -> None:
@@ -283,11 +322,17 @@ def main(url: str, listeners: int, duration_s: float, channel: str | None, as_js
     if listeners < 1 or duration_s <= 0:
         print("loadtest: --listeners must be >= 1 and --duration > 0", file=sys.stderr)
         return EXIT_USAGE
+    # Not asyncio.run: on its way out it cancels leftover tasks, and cancelling a running
+    # room.connect makes LiveKit end the process before the report is printed.
+    loop = asyncio.new_event_loop()
     try:
-        report = asyncio.run(run(url, listeners, duration_s, channel))
+        report = loop.run_until_complete(run(url, listeners, duration_s, channel))
     except LoadTestError as exc:
         print(f"Load test not started: {exc}", file=sys.stderr)
         return EXIT_USAGE
+    finally:
+        if not _pending_connects:
+            loop.close()
     print(report.text(), flush=True)
     if as_json:
         print(
@@ -299,6 +344,7 @@ def main(url: str, listeners: int, duration_s: float, channel: str | None, as_js
                     "failed": report.failed,
                     "without_audio": report.without_audio,
                     "without_stats": report.without_stats,
+                    "slow_to_connect": report.slow_to_connect,
                     "loss_pct": round(report.loss_pct, 3),
                     "passed": report.passed,
                 }
