@@ -154,6 +154,16 @@ test('AK-43: the view shows a lost connection, locks the buttons and recovers', 
   await expect(page.getByRole('button', { name: 'Stop session' })).toBeEnabled()
 })
 
+test('EC-3: the login ends during a Session; the Session runs on and the view asks again', async ({ page, context }) => {
+  await login(page)
+  await expect(page.getByTestId('phase')).toHaveText('Running')
+  await context.clearCookies() // as if the 12 hours were over
+  await expect(page.getByLabel('Password')).toBeVisible({ timeout: 5000 })
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page.getByTestId('phase')).toHaveText('Running')
+})
+
 test('AK-26, AK-28: stop asks in the page; Cancel keeps it; confirm ends with a summary', async ({ page }) => {
   page.on('dialog', () => {
     throw new Error('no browser dialog expected')

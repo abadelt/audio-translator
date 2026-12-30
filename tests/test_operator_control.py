@@ -469,3 +469,54 @@ def test_ak39_ak40_ec12_lag_statistics() -> None:
         "warning",
         "critical",
     ]
+
+
+# --- edge cases without an own test so far ------------------------------------------------
+
+
+def test_ec4_ec11_ak38_config_change_silence_and_operator_period(env: dict[str, Any]) -> None:
+    cfg = dict(env["cfg"])
+    cfg["input"] = {"type": "device", "device": "Silent input"}
+    path = write(env["configs"], "quiet.yaml", cfg)
+
+    async def main() -> None:
+        c = Controller(env["settings"])
+        c.select("quiet.yaml")
+        await c.start()
+        assert phase(c) == "running", c.start_error
+        path.unlink()  # EC-4: the running Session does not care
+        await asyncio.sleep(5.6)
+        state = c.snapshot()["session"]
+        assert phase(c) == "running" and state["config"] == "quiet"
+        # EC-11: a long pause shows "No signal" at the input, the stages stay OK
+        assert state["input"]["no_signal"] is True
+        assert all(s["state"] == "OK" for s in state["stages"].values())
+        # AK-38: the Passthrough tile gets the stage, the reason and the duration so far
+        c.play_original()
+        await asyncio.sleep(0.6)
+        period = c.snapshot()["session"]["channel"]["period"]
+        assert period["stage"] == "operator" and period["reason"] == "Operator"
+        assert period["duration_s"] > 0
+        c.stop()
+        await c.wait()
+        assert c.summary is not None and c.summary["status"] == "stopped"
+
+    run(main)
+
+
+def test_ec6_audio_support_missing(env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    import audio_translator.devices as devices
+
+    monkeypatch.delenv("AT_SIMULATED_DEVICES")
+    monkeypatch.setattr(devices, "load_sounddevice", lambda: None)
+    c = Controller(env["settings"])
+    c.select("demo.yaml")
+    inputs = c.inputs()
+    assert inputs["problem"] and "Audio support is not installed" in inputs["problem"]
+
+
+def test_ec9_a_new_app_starts_nothing_by_itself(env: dict[str, Any]) -> None:
+    c = Controller(env["settings"])
+    assert phase(c) == "idle"
+    assert c.snapshot()["session"] is None
+    assert c.listener_state() == ("waiting", None)

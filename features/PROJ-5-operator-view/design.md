@@ -128,3 +128,10 @@ Ja, weil die Session auf dem Server läuft und gesteuert wird, der Login auf dem
 - **Sperre für die ganze App statt pro Gerät** | **Alternative:** pro Absenderadresse | **Abwägung:** Standardmäßig gibt es nur die Maschine selbst; global ist einfacher und strenger. (2026-12-30)
 - **Wörter vor dem Zurückschalten in der Pipeline verwerfen** | **Alternative:** Erkennung neu starten | **Abwägung:** Der Engine-Vertrag kennt keinen Neustart; das Verwerfen nach Startzeit wirkt für jede Engine gleich. (2026-12-30)
 - **Simuliertes Audiogerät über eine Gerätedatei** | **Alternative:** nur `simulated_device` in der Config | **Abwägung:** Geräteliste, Pegel, Ein-/Ausstecken und Wahl des Eingangs lassen sich nur mit „angeschlossenen" Geräten prüfen. (2026-12-30)
+
+## Umsetzung (Stand Bau, 2026-12-30)
+
+- Die Web-App startet mit `audio-translator` (ohne Unterbefehl) und läuft dauerhaft; `audio-translator session --config …` bleibt unverändert und hat keine Operator-Ansicht.
+- Einstellungen: `OPERATOR_PASSWORD`, `SESSION_SECRET`, `AT_CONFIG_DIR`, `AT_OPERATOR_REMOTE`, Adresse/Port/WLAN wie bisher über Umgebungsvariablen (siehe `.env.example`, `docs/stack.md`).
+- Simulierte Aufnahmegeräte für Tests und Vorführung über `AT_SIMULATED_DEVICES` (YAML-Datei, wird bei jedem Abruf neu gelesen; Ein- und Ausstecken = Datei ändern).
+- `scripts/dev.sh` startet LiveKit und die Web-App mit Beispiel-Configs, simulierten Geräten und Fake-Engines.
