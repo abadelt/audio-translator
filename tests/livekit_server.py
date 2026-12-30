@@ -69,6 +69,21 @@ class LiveKitServer:
         }
 
     def start(self) -> None:
+        """Start and wait until it answers. The first start picks new ports if the server
+        does not come up (e.g. a port was taken meanwhile); restarts keep the ports."""
+        attempts = 3 if self.starts == 0 else 1
+        for attempt in range(attempts):
+            if attempt:
+                self.port, self.tcp_port = free_port(), free_port()
+                self.udp_start = random.randrange(40000, 59000, 50)
+            if self._start_once():
+                return
+            self.kill()
+        log = self.log_dir / f"livekit-{self.port}-{self.starts}.log"
+        tail = log.read_text(errors="replace")[-2000:] if log.exists() else ""
+        raise RuntimeError(f"LiveKit server did not start:\n{tail}")
+
+    def _start_once(self) -> bool:
         args = [
             str(self.binary),
             "--dev",
@@ -90,12 +105,14 @@ class LiveKitServer:
         self.proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
+            if self.proc.poll() is not None:
+                return False
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/", timeout=1):
-                    return
+                    return True
             except OSError:
                 time.sleep(0.1)
-        raise RuntimeError("LiveKit server did not start")
+        return False
 
     def kill(self) -> None:
         """Crash (SIGKILL): no graceful drain, like a failing server."""
