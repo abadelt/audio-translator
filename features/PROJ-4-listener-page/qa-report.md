@@ -50,7 +50,7 @@
 - ✅ AK-27: Netz weg (Browser offline) → `Verbindung verloren` ≤ 5 s, zurück zu `Live` ≤ 10 s ohne Antippen. Zusätzlich LiveKit-Absturz: `Verbindung verloren` ≤ 5 s.
 - ✅ AK-28: LiveKit-Absturz (SIGKILL) während der Session: Session endet normal, alle Segmente `ok`, Log hat „LiveKit connection lost" und „connection back" je genau einmal.
 - ✅ AK-29: Nach dem Neustart von LiveKit liefert die Session wieder aus (neuer Listener empfängt Ton) und die offene Seite spielt ohne Antippen weiter (≤ 15 s, gemessen ~6–7 s).
-- ✅ AK-30: Ende des Eingangs: letzter Ton vollständig beim Listener (≥ 95 % der Ausgabe, letzter Ton vor „ended"); Ctrl+C: Seite zeigt „Die Session ist beendet" ≤ 5 s, nicht `Verbindung verloren`.
+- ✅ AK-30: Ende des Eingangs: letzter Ton vollständig beim Listener (≥ 95 % der Ausgabe, letzter Ton vor „ended"); Ctrl+C: Seite zeigt „Die Session ist beendet" ≤ 5 s, nicht `Verbindung verloren`. Auch beim dokumentierten Start über `uv run` (Ctrl+C an die Prozessgruppe, uv leitet das Signal ~0,2 s später ein zweites Mal weiter): kein Traceback, Abschlusszeile erscheint (Befund B-1 aus der Abnahme, Test `test_ak30_ctrl_c_ends_the_pages_within_5_s[uv-run]`).
 
 ### Verzögerung, Last und Datenschutz
 - ✅ AK-31: Zusätzliche Verzögerung (Ausgabe der Session → Empfang beim Listener) im Median **175 ms** (Grenze 500 ms), App, LiveKit und Listener auf derselben Maschine.

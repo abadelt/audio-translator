@@ -47,17 +47,24 @@ def setup(tmp: Path, text: str, listeners: dict[str, Any]) -> tuple[Path, Path]:
 class SessionProcess:
     """``audio-translator session`` as a real process, stdout collected line by line."""
 
-    def __init__(self, config: Path, env: dict[str, str], *args: str) -> None:
+    def __init__(self, config: Path, env: dict[str, str], *args: str, via_uv: bool = False) -> None:
         full_env = {k: v for k, v in os.environ.items() if not k.startswith("LIVEKIT_")}
         full_env.update(env)
         self.started = time.monotonic()
+        # via_uv: as documented (`uv run …`) in its own process group, like in a terminal
+        command = (
+            ["uv", "run", "--frozen", "audio-translator"]
+            if via_uv
+            else [sys.executable, "-m", "audio_translator"]
+        )
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "audio_translator", "session", "--config", str(config), *args],
+            [*command, "session", "--config", str(config), *args],
             cwd=REPO,
             env=full_env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            start_new_session=via_uv,
         )
         self.lines: list[str] = []
         self.err: list[str] = []
@@ -98,6 +105,8 @@ class SessionProcess:
         return [json.loads(line) for line in self.err if line.startswith("{")]
 
     def kill(self) -> None:
+        if self.proc.poll() is None and self.proc.pid == os.getpgid(self.proc.pid):
+            os.killpg(self.proc.pid, signal.SIGKILL)
         if self.proc.poll() is None:
             self.proc.kill()
             self.proc.wait(10)
@@ -107,8 +116,10 @@ class SessionProcess:
 def sessions() -> Iterator[Callable[..., SessionProcess]]:
     started: list[SessionProcess] = []
 
-    def start(config: Path, env: dict[str, str], *args: str) -> SessionProcess:
-        process = SessionProcess(config, env, *args)
+    def start(
+        config: Path, env: dict[str, str], *args: str, via_uv: bool = False
+    ) -> SessionProcess:
+        process = SessionProcess(config, env, *args, via_uv=via_uv)
         started.append(process)
         return process
 
@@ -214,20 +225,28 @@ def test_ak1_session_delivers_the_channel_to_listeners(
     assert not re.search(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", texts)
 
 
+@pytest.mark.parametrize("via_uv", [False, True], ids=["direct", "uv-run"])
 def test_ak30_ctrl_c_ends_the_pages_within_5_s(
-    tmp_path: Path, livekit: LiveKitServer, sessions: Callable[..., SessionProcess]
+    tmp_path: Path,
+    livekit: LiveKitServer,
+    sessions: Callable[..., SessionProcess],
+    via_uv: bool,
 ) -> None:
+    """via_uv: Ctrl+C in a terminal reaches `uv run` and the Session, uv forwards it again."""
     port = free_port()
     config, _ = setup(tmp_path, LONGER, {"enabled": True, "address": "localhost", "port": port})
-    session = sessions(config, livekit.env())
-    session.wait_for_line(r"Listener page:")
+    session = sessions(config, livekit.env(), via_uv=via_uv)
+    session.wait_for_line(r"Listener page:", timeout=60)
 
     async def listen() -> tuple[float, float | None, float | None]:
         listener = SimListener(f"http://localhost:{port}/")
         await listener.connect()
         await asyncio.sleep(2)
         stopped = time.monotonic()
-        session.proc.send_signal(signal.SIGINT)
+        if via_uv:
+            os.killpg(session.proc.pid, signal.SIGINT)
+        else:
+            session.proc.send_signal(signal.SIGINT)
         await listener.wait_for_state("session", "ended", 10)
         ended = listener.first_attribute("session", "ended")
         await asyncio.sleep(1)
@@ -239,6 +258,7 @@ def test_ak30_ctrl_c_ends_the_pages_within_5_s(
     assert session.wait() == 0
     assert ended is not None and ended - stopped <= 5.0
     assert "stopped" in "\n".join(session.lines)
+    assert not any("Traceback" in line for line in session.err), session.err[-10:]
 
 
 # --- AK-3 to AK-7: checks before the start ------------------------------------------------

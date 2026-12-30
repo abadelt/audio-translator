@@ -7,7 +7,9 @@ import asyncio
 import logging
 import os
 import signal
+import subprocess
 import sys
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from audio_translator.clock import loop_factory
@@ -23,30 +25,72 @@ EXIT_DELIVERY = 4
 """Listener delivery cannot start (PROJ-4): nothing started, no Records."""
 
 
-async def _run_with_signals(session: Session) -> SessionOutcome:
-    """First Ctrl+C stops the Session gracefully, a second one aborts at once (EC-9)."""
+DUPLICATE_SIGNAL_S = 1.0
+"""``uv run`` forwards the terminal's Ctrl+C to its child about 0.2 s later (B-1)."""
+
+
+def _parent_is_uv() -> bool:
+    """True if this process was started by ``uv run``, which forwards every SIGINT once more."""
+    ppid = os.getppid()
+    try:
+        name = Path(f"/proc/{ppid}/comm").read_text().strip()
+    except OSError:
+        try:
+            name = subprocess.run(
+                ["ps", "-o", "comm=", "-p", str(ppid)],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            ).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return False
+    return Path(name).name == "uv"
+
+
+async def _run_with_signals(
+    session: Session,
+    shutdown: Callable[[SessionOutcome | None], Awaitable[None]] | None = None,
+) -> SessionOutcome:
+    """First Ctrl+C stops the Session gracefully, a second one aborts at once (EC-9).
+
+    The handlers stay in place until ``shutdown`` (e.g. ending the Listener delivery) is
+    done, so a Ctrl+C during the shutdown never surfaces as a ``KeyboardInterrupt``. When
+    started through ``uv run``, the copy of the first Ctrl+C that uv forwards shortly after
+    is not counted as a second press.
+    """
     loop = asyncio.get_running_loop()
     stop = asyncio.Event()
     main_task = asyncio.current_task()
-    presses = 0
+    forwarded_by_uv = _parent_is_uv()
+    first_at: float | None = None
 
     def on_signal() -> None:
-        nonlocal presses
-        presses += 1
-        if presses == 1:
+        nonlocal first_at
+        now = loop.time()
+        if first_at is None:
+            first_at = now
             session.log.info("stop requested")
             stop.set()
+        elif forwarded_by_uv and now - first_at < DUPLICATE_SIGNAL_S:
+            return
         elif main_task is not None:
             main_task.cancel()
 
     signals = (signal.SIGINT, signal.SIGTERM)
     for sig in signals:
         loop.add_signal_handler(sig, on_signal)
+    outcome: SessionOutcome | None = None
     try:
-        return await session.run(stop)
+        outcome = await session.run(stop)
+        return outcome
     finally:
-        for sig in signals:
-            loop.remove_signal_handler(sig)
+        try:
+            if shutdown is not None:
+                await shutdown(outcome)
+        finally:
+            for sig in signals:
+                loop.remove_signal_handler(sig)
 
 
 def _print_outcome(outcome: SessionOutcome) -> int:
@@ -147,14 +191,18 @@ async def _run_with_listeners(
         return EXIT_DELIVERY
     _print_started(session, simulated=False)
     print(delivery.describe(), flush=True)
-    outcome: SessionOutcome | None = None
-    try:
-        outcome = await _run_with_signals(session)
-    finally:
+
+    async def end_delivery(outcome: SessionOutcome | None) -> None:
         if outcome is None or outcome.status == "aborted":
             await delivery.abort()
-        else:
+            return
+        try:
             await delivery.finish()
+        except asyncio.CancelledError:  # a deliberate second Ctrl+C during the shutdown
+            await delivery.abort()
+            raise
+
+    outcome = await _run_with_signals(session, end_delivery)
     return _print_outcome(outcome)
 
 
