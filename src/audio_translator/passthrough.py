@@ -73,6 +73,8 @@ class PassthroughPeriod:
     automatic_return: bool = True
     end_s: float | None = None
     more_reasons: list[tuple[str, str]] = field(default_factory=list)
+    resume_from_s: float = 0.0
+    """Only Segments starting at or after this count for the return (PROJ-5, AK-55)."""
 
     @property
     def duration_s(self) -> float:
@@ -80,6 +82,13 @@ class PassthroughPeriod:
 
     def reasons(self) -> list[tuple[str, str]]:
         return [(self.stage, self.reason), *self.more_reasons]
+
+    def add_reason(self, stage: str, reason: str) -> bool:
+        """Record another reason for this period (once); True if it was new."""
+        if (stage, reason) in self.reasons():
+            return False
+        self.more_reasons.append((stage, reason))
+        return True
 
     def marker(self) -> str:
         """Marker line for the translation file (AK-19)."""

@@ -14,7 +14,7 @@ from typing import Literal, Protocol, runtime_checkable
 from audio_translator.audio import AudioClip, AudioFrame
 from audio_translator.logs import SessionLog
 
-CutReason = Literal["punctuation", "pause", "max_length", "end_of_input"]
+CutReason = Literal["punctuation", "pause", "max_length", "end_of_input", "language_switch"]
 
 
 @dataclass(frozen=True)

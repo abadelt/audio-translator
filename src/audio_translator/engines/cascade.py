@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable
+import contextlib
+from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from typing import Any, TypeVar
 
 from pydantic import BaseModel, ConfigDict
@@ -19,19 +21,37 @@ from audio_translator.errors import ConfigError, EngineError, StageError
 
 T = TypeVar("T")
 
+StageObserver = Callable[[str, str | None], None]
+"""Told the outcome of every stage call: stage name and failure reason (None: success)."""
+
+stage_observer: ContextVar[StageObserver | None] = ContextVar("stage_observer", default=None)
+"""Set by a Session for its tasks (PROJ-5: health of each stage in the Operator view)."""
+
+
+def _observe(stage: str, reason: str | None) -> None:
+    observer = stage_observer.get()
+    if observer is not None:
+        with contextlib.suppress(Exception):  # an observer never breaks the pipeline
+            observer(stage, reason)
+
 
 async def call_stage[T](stage: str, call: Awaitable[T], timeout_s: float) -> T:
     """Run one stage call with the stage time limit; any failure becomes a StageError."""
     try:
-        return await asyncio.wait_for(call, timeout_s)
+        result = await asyncio.wait_for(call, timeout_s)
     except TimeoutError:
-        raise StageError(stage, f"timeout after {timeout_s:g} s") from None
+        failure = StageError(stage, f"timeout after {timeout_s:g} s")
     except EngineError as exc:
-        raise StageError(stage, str(exc)) from None
+        failure = StageError(stage, str(exc))
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        raise StageError(stage, f"{type(exc).__name__}: {exc}") from None
+        failure = StageError(stage, f"{type(exc).__name__}: {exc}")
+    else:
+        _observe(stage, None)
+        return result
+    _observe(stage, failure.reason)
+    raise failure
 
 
 class CascadeChannel:

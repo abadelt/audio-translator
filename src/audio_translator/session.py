@@ -24,7 +24,7 @@ from audio_translator.engines.base import (
     SpeechSpan,
     VadEngine,
 )
-from audio_translator.engines.cascade import call_stage
+from audio_translator.engines.cascade import call_stage, stage_observer
 from audio_translator.engines.registry import build_engine
 from audio_translator.errors import ConfigError, InputLostError, StageError
 from audio_translator.inputs import AudioSource, build_source
@@ -111,7 +111,22 @@ class _Event:
     automatic_return: bool
 
 
-_Entry = _SegmentEntry | _Event
+@dataclass
+class _SourceEvent:
+    """The Operator switched the Source Language (PROJ-5, AK-30 to AK-35)."""
+
+    language: str
+    original: bool
+    """True: the Speaker speaks the Target Language, Listeners hear the original."""
+    at_s: float
+
+
+_Entry = _SegmentEntry | _Event | _SourceEvent
+
+OPERATOR_STAGE = "operator"
+OPERATOR_REASON = "Operator"
+"""Stage and reason of a Passthrough the Operator switched on by hand (AK-53, AK-56)."""
+ChannelMode = Literal["live", "passthrough", "original"]
 
 
 class _OriginalStream:
@@ -225,6 +240,28 @@ class Session:
         self._stage_failing: dict[str, bool] = {"vad": False, "recognition": False}
         self.on_passthrough: Callable[[bool], None] | None = None
         """Told when Passthrough starts (True) and ends (False), e.g. Listener pages (PROJ-4)."""
+        self.on_mode: Callable[[ChannelMode], None] | None = None
+        """Told every change of the channel mode (PROJ-5); replaces ``on_passthrough``."""
+        self.on_stage: Callable[[str, str | None], None] | None = None
+        """Told the outcome of every stage call (PROJ-5: health tiles)."""
+        self.on_frame: Callable[[AudioFrame], None] | None = None
+        """Told every input frame (PROJ-5: level of the input tile)."""
+        # PROJ-5: Source Language switch and original audio by hand
+        self.source_language: str = cfg.session.source_language
+        self._same_language = False
+        """Segmentation side: the Speaker speaks the Target Language (since the click)."""
+        self._resume_from_s = 0.0
+        """Words that start before this are dropped (spoken while the original ran, AK-32)."""
+        self._original: _OriginalStream | None = None
+        """Playback side: the original at normal volume because of the same language."""
+        self._operator_hold = False
+        """The Operator switched the original on by hand ("Play original audio", AK-53)."""
+        self._external: list[tuple[str, str]] = []
+        """Reasons from outside without automatic return (AK-20), kept across switches."""
+        self._interrupt = False
+        self._wake = asyncio.Event()
+        self.lags: list[tuple[float, float]] = []
+        """(output start, Lag start to start) of every spoken Segment, as in lag.csv."""
 
     @property
     def session_id(self) -> str:
@@ -265,6 +302,10 @@ class Session:
             self.buffer.append(frame)
             self.input_end_s = frame.end_s
             self.input_progress.set()
+            if self.on_frame is not None:
+                self.on_frame(frame)
+            if self._same_language:
+                continue  # nothing is recognized while the original runs (AK-31, AK-34)
             if self.clock.now() - frame.end_s > CATCH_UP_S:
                 if not behind:
                     self.log.warning(
@@ -278,7 +319,7 @@ class Session:
                 self.log.info("caught up with real time", frame_end_s=round(frame.end_s, 3))
                 behind = False
             speech = await self._detect_speech(frame)
-            words = await self._recognize(frame)
+            words = self._after_switch(await self._recognize(frame))
             for cut in self.segmenter.on_frame(frame.end_s, speech, words):
                 self._dispatch(cut)
         self.log.info("input ended", input_end_s=round(self.input_end_s, 3))
@@ -290,11 +331,185 @@ class Session:
             self.log.warning("recognition failed at end of input", reason=exc.reason)
             self._add_event(_Event("recognition", exc.reason, automatic_return=True))
             words = []
-        for cut in self.segmenter.finish(words):
+        for cut in self.segmenter.finish(self._after_switch(words)):
             self._dispatch(cut)
         self.input_done = True
         self._slot_added.set()
         self.input_progress.set()
+
+    def _after_switch(self, words: list[RecognizedWord]) -> list[RecognizedWord]:
+        """Words spoken while the original ran are not translated afterwards (AK-32)."""
+        if self._same_language:
+            return []
+        if self._resume_from_s > 0:
+            return [w for w in words if w.start_s >= self._resume_from_s]
+        return words
+
+    # --- PROJ-5: Source Language and original audio by hand --------------------------------
+
+    def set_source_language(self, language: str) -> bool:
+        """Switch the Source Language (AK-30); False if it already is ``language``.
+
+        To the Target Language: the started Segment is closed at the click, waiting Segments
+        are still spoken, then the original plays at normal volume (AK-31). Back: the
+        original ends and what is said from the click on is translated again (AK-32).
+        """
+        cfg = self.config.session
+        if language not in (cfg.source_language, cfg.target_language):
+            raise ValueError(f"unknown language: {language}")
+        if language == self.source_language:
+            return False
+        now = self.clock.now()
+        original = language == cfg.target_language
+        self.source_language = language
+        if original:
+            for cut in self.segmenter.flush():
+                self._dispatch(cut)
+            self._same_language = True
+        else:
+            self._same_language = False
+            self._resume_from_s = now
+        self.records.source_switch(now, language, original)
+        self.log.info(
+            "source language switched", language=language, original=original, at_s=round(now, 3)
+        )
+        self._queue.append(_SourceEvent(language, original, now))
+        self._slot_added.set()
+        return True
+
+    @property
+    def same_language(self) -> bool:
+        return self._same_language
+
+    @property
+    def operator_hold(self) -> bool:
+        return self._operator_hold
+
+    def play_original(self) -> bool:
+        """ "Play original audio" (AK-53): Passthrough at once, no automatic return (AK-54)."""
+        if self._same_language or self._operator_hold:
+            return False  # EC-16
+        self._operator_hold = True
+        self._interrupt = True
+        self.log.info("operator: play original audio")
+        self._wake.set()
+        self._slot_added.set()
+        return True
+
+    def resume_translation(self) -> bool:
+        """ "Resume translation" (AK-55): lifts only the reason "Operator" (EC-15)."""
+        if not self._operator_hold:
+            return False
+        self._operator_hold = False
+        self._interrupt = False
+        now = self.clock.now()
+        self.log.info("operator: resume translation", at_s=round(now, 3))
+        period = self._period
+        if period is not None and not self._external:
+            period.automatic_return = True
+            period.resume_from_s = now
+            self._streak = 0
+            self.records.update_period()
+        return True
+
+    def channel_status(self) -> dict[str, Any]:
+        """Mode of the Language Channel for the Operator view (AK-38, AK-55)."""
+        period = self._period
+        mode: ChannelMode = (
+            "original" if self._original is not None else "passthrough" if period else "live"
+        )
+        out: dict[str, Any] = {
+            "mode": mode,
+            "operator_hold": self._operator_hold,
+            "source_language": self.source_language,
+            "same_language": self._same_language,
+        }
+        if period is not None:
+            out["period"] = {
+                "stage": period.stage,
+                "reason": period.reason,
+                "reasons": [{"stage": st, "reason": r} for st, r in period.reasons()],
+                "start_s": round(period.start_s, 3),
+                "duration_s": round(max(self.clock.now() - period.start_s, 0.0), 3),
+                "returning": period.automatic_return and not self._operator_hold,
+                "streak": self._streak,
+                "needed": self.recover_after,
+            }
+        return out
+
+    def _on_operator(self) -> None:
+        """Playback side of "Play original audio": the waiting Segments are dropped."""
+        if not self._operator_hold or self._original is not None:
+            return  # resumed meanwhile, or the original runs anyway (EC-14: kept for later)
+        period = self._period
+        if period is None:
+            self._enter(OPERATOR_STAGE, OPERATOR_REASON, None, False)
+            return
+        # EC-13: same period, no second notice; no automatic return from now on
+        period.automatic_return = False
+        if period.add_reason(OPERATOR_STAGE, OPERATOR_REASON):
+            self.records.update_period()
+        self._period_backlog = len(self._queue)
+        self.log.info(
+            "passthrough without automatic return", stage=OPERATOR_STAGE, reason=OPERATOR_REASON
+        )
+
+    async def _on_source(self, event: _SourceEvent) -> None:
+        """Playback side of a Source Language switch (AK-31, AK-32, AK-35, EC-14)."""
+        now = self.clock.now()
+        if event.original:
+            if self._original is not None:
+                return
+            period = self._period
+            if period is not None:  # AK-35: Passthrough ends, the original plays at full level
+                assert self._stream is not None
+                end = await self._stream.stop(now)
+                self._stream = None
+                self._period = None
+                self._streak = 0
+                self.records.end_period(period, end)
+                self.log.info(
+                    "passthrough ended: the speaker speaks the target language",
+                    stage=period.stage,
+                    reason=period.reason,
+                    end_s=round(end, 3),
+                )
+                now = max(now, end)
+            self._original = _OriginalStream(self, round(now * SAMPLE_RATE), 1.0, AudioClip())
+            self.records.start_original(now)
+            self.log.info("original audio started", start_s=round(now, 3))
+            self._notify_mode("original")
+            return
+        if self._original is None:
+            return
+        end = await self._original.stop(now)
+        self._original = None
+        self.records.end_original(end)
+        self.log.info("original audio ended", end_s=round(end, 3))
+        self._notify_mode("live")
+        sticky = ([(OPERATOR_STAGE, OPERATOR_REASON)] if self._operator_hold else []) + list(
+            self._external
+        )
+        if sticky:  # EC-14: reasons without automatic return apply again
+            stage, reason = sticky[0]
+            self._enter(stage, reason, None, False)
+            assert self._period is not None
+            for more in sticky[1:]:
+                self._period.add_reason(*more)
+            self.records.update_period()
+
+    def _notify_mode(self, mode: ChannelMode) -> None:
+        if self.on_mode is not None:
+            try:
+                self.on_mode(mode)
+            except Exception as exc:  # an observer never stops the Session
+                self.log.warning("channel observer failed", error=_describe(exc))
+        elif mode != "original":
+            self._notify(mode == "passthrough")
+
+    def _observe_stage(self, stage: str, reason: str | None) -> None:
+        if self.on_stage is not None:
+            self.on_stage(stage, reason)
 
     def _add_event(self, event: _Event) -> None:
         self._queue.append(event)
@@ -356,24 +571,47 @@ class Session:
 
     async def _player(self) -> None:
         while True:
-            while self._next_play >= len(self._queue):
+            if self._interrupt:
+                self._interrupt = False
+                self._on_operator()
+            if self._next_play >= len(self._queue):
                 if self.input_done:
                     if self._stream is not None:
                         await self._stream.stop(None)  # original until the end of the input
+                    if self._original is not None:
+                        end = await self._original.stop(None)
+                        self._original = None
+                        self.records.end_original(end)
                     return
                 self._slot_added.clear()
                 await self._slot_added.wait()
+                continue
             entry = self._queue[self._next_play]
             if isinstance(entry, _Event):
                 self._on_event(entry)
                 self._next_play += 1
                 continue
+            if isinstance(entry, _SourceEvent):
+                self._next_play += 1
+                await self._on_source(entry)
+                continue
             assert entry.task is not None
-            await asyncio.wait({entry.task})
+            if not entry.task.done():
+                self._wake.clear()
+                waker = asyncio.create_task(self._wake.wait())
+                try:
+                    await asyncio.wait({entry.task, waker}, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    waker.cancel()
+                if not entry.task.done():
+                    continue  # "Play original audio" while waiting for this Segment
             result = entry.task.result()
             entry.task = None  # free the rendered audio later
             if self._period is not None:
                 await self._passthrough_segment(entry, result)
+            elif self._original is not None:  # cut before the switch, late: not played
+                self.records.write_failed(entry.segment, "session", "source language switched")
+                self._next_play += 1
             elif isinstance(result, StageError):
                 self.records.write_failed(entry.segment, result.stage, result.reason)
                 self._next_play += 1
@@ -384,6 +622,7 @@ class Session:
     async def _speak(self, segment: Segment, result: ChannelOutput) -> None:
         start = self.clock.now()
         self.records.write_spoken(segment, result.text, start)
+        self.lags.append((start, start - segment.start_s))
         self._next_play += 1
         self.log.info(
             "segment spoken",
@@ -422,7 +661,7 @@ class Session:
         self._stream = _OriginalStream(
             self, round(start * SAMPLE_RATE), self.gain, notice_tone("interrupted")
         )
-        self._notify(True)
+        self._notify_mode("passthrough")
 
     def _notify(self, passthrough: bool) -> None:
         if self.on_passthrough is not None:
@@ -432,15 +671,18 @@ class Session:
                 self.log.warning("passthrough observer failed", error=_describe(exc))
 
     def _on_event(self, event: _Event) -> None:
+        if not event.automatic_return and (event.stage, event.reason) not in self._external:
+            self._external.append((event.stage, event.reason))
+        if self._original is not None:
+            return  # the original plays anyway; reasons without return apply afterwards
         period = self._period
         if period is None:
             self._enter(event.stage, event.reason, None, event.automatic_return)
             return
         self._streak = 0  # a failure during Passthrough breaks a row of successes
-        if not event.automatic_return and period.automatic_return:
+        if not event.automatic_return and period.add_reason(event.stage, event.reason):
             # EC-5: same period, no second notice; no automatic return any more
             period.automatic_return = False
-            period.more_reasons.append((event.stage, event.reason))
             self.records.update_period()
             self.log.info(
                 "passthrough without automatic return", stage=event.stage, reason=event.reason
@@ -452,8 +694,9 @@ class Session:
         period = self._period
         assert period is not None
         backlog = self._next_play < self._period_backlog
-        if backlog or not period.automatic_return:
-            pass  # AK-11: the backlog is dropped; AK-20: no return
+        before_resume = entry.segment.start_s < period.resume_from_s
+        if backlog or not period.automatic_return or self._operator_hold or before_resume:
+            pass  # AK-11: the backlog is dropped; AK-20, AK-54: no return; AK-55
         elif isinstance(result, StageError) or entry.recognition_failing:
             self._streak = 0
         elif entry.segment.words:  # EC-8: a Segment without words is neutral
@@ -473,7 +716,7 @@ class Session:
         self._period = None
         self._streak = 0
         self.records.end_period(period, end)
-        self._notify(False)
+        self._notify_mode("live")
         self.log.info(
             "translation back",
             stage=period.stage,
@@ -489,6 +732,8 @@ class Session:
         chunk = round(PLAYBACK_CHUNK_S * SAMPLE_RATE)
         samples = clip.samples
         for offset in range(0, len(samples), chunk):
+            if self._interrupt:
+                return  # "Play original audio": the Segment ends here (AK-53)
             piece = samples[offset : offset + chunk]
             at = start + offset / SAMPLE_RATE
             for sink in self.sinks:
@@ -499,6 +744,7 @@ class Session:
 
     async def run(self, stop: asyncio.Event) -> SessionOutcome:
         self.clock.start()
+        stage_observer.set(self._observe_stage)
         self.log.info(
             "session started",
             source_language=self.config.session.source_language,
@@ -545,6 +791,8 @@ class Session:
             tasks += [e.task for e in self._queue if isinstance(e, _SegmentEntry) and e.task]
             if self._stream is not None:
                 tasks.append(self._stream.task)
+            if self._original is not None:
+                tasks.append(self._original.task)
             for t in tasks:
                 t.cancel()
             if not aborted:
@@ -570,6 +818,7 @@ class Session:
         now = self.clock.now()
         end_s = max(now, self.input_end_s) if status == "completed" else now
         try:
+            self.records.end_original(end_s)
             if self._period is not None:  # AK-25, AK-26: the open period ends with the Session
                 period, self._period = self._period, None
                 self.records.end_period(period, max(end_s, period.start_s))

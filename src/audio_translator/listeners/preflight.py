@@ -172,6 +172,27 @@ async def check_livekit(url: str, key: str, secret: str) -> None:
         ) from None
 
 
+def livekit_settings(
+    address: str, env: dict[str, str], address_hint: str = "listeners.address: localhost"
+) -> tuple[str, str, str]:
+    """URL and keys of LiveKit from the environment; the development keys only on localhost."""
+    key = env.get("LIVEKIT_API_KEY", "")
+    secret = env.get("LIVEKIT_API_SECRET", "")
+    missing = [n for n, v in (("LIVEKIT_API_KEY", key), ("LIVEKIT_API_SECRET", secret)) if not v]
+    if missing:
+        raise DeliveryError(
+            f"{' and '.join(missing)} not set. Set the LiveKit keys in the environment "
+            "(see .env.example and docs/venue.md)."
+        )
+    if (key, secret) in DEV_KEYS and not is_loopback(address):
+        raise DeliveryError(
+            f"the LiveKit development keys cannot be used on the network (address {address}). "
+            "Set your own LIVEKIT_API_KEY and LIVEKIT_API_SECRET (see docs/venue.md), "
+            f"or use {address_hint} for a test on this machine only."
+        )
+    return env.get("LIVEKIT_URL") or DEFAULT_LIVEKIT_URL, key, secret
+
+
 async def preflight(
     loaded: LoadedConfig, *, simulated: bool, env: dict[str, str] | None = None
 ) -> DeliveryPlan:
@@ -189,21 +210,7 @@ async def preflight(
             "npm --prefix frontend run build"
         )
     address, detected = resolve_address(cfg.address)
-    key = env.get("LIVEKIT_API_KEY", "")
-    secret = env.get("LIVEKIT_API_SECRET", "")
-    missing = [n for n, v in (("LIVEKIT_API_KEY", key), ("LIVEKIT_API_SECRET", secret)) if not v]
-    if missing:
-        raise DeliveryError(
-            f"{' and '.join(missing)} not set. Set the LiveKit keys in the environment "
-            "(see .env.example and docs/venue.md)."
-        )
-    if (key, secret) in DEV_KEYS and not is_loopback(address):
-        raise DeliveryError(
-            f"the LiveKit development keys cannot be used on the network (address {address}). "
-            "Set your own LIVEKIT_API_KEY and LIVEKIT_API_SECRET (see docs/venue.md), "
-            "or use listeners.address: localhost for a test on this machine only."
-        )
-    livekit_url = env.get("LIVEKIT_URL") or DEFAULT_LIVEKIT_URL
+    livekit_url, key, secret = livekit_settings(address, env)
     sock = bind_port(address, cfg.port)
     try:
         await check_livekit(livekit_url, key, secret)
