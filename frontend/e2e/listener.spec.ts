@@ -179,6 +179,34 @@ test('AK-35: no cookies, nothing loaded from the internet', async ({ page, conte
   expect(await page.evaluate(() => document.cookie)).toBe('')
 })
 
+test('AK-35: the browser uses no STUN or TURN servers outside the venue network', async ({ page }) => {
+  // Record every ICE configuration the page hands to the browser's WebRTC stack.
+  await page.addInitScript(() => {
+    const seen: unknown[] = []
+    ;(window as unknown as { __iceConfigs: unknown[] }).__iceConfigs = seen
+    const Native = window.RTCPeerConnection
+    class Recording extends Native {
+      constructor(config?: RTCConfiguration) {
+        seen.push(config?.iceServers ?? null)
+        super(config)
+        seen.push(this.getConfiguration().iceServers ?? null)
+      }
+      setConfiguration(config?: RTCConfiguration): void {
+        seen.push(config?.iceServers ?? null)
+        super.setConfiguration(config)
+      }
+    }
+    window.RTCPeerConnection = Recording
+  })
+  await openChannel(page, stack.url)
+  await page.getByRole('button', { name: 'Übersetzung hören' }).click()
+  await waitForStatus(page, 'live', 3000)
+  const configs = await page.evaluate(() => (window as unknown as { __iceConfigs: unknown[] }).__iceConfigs)
+  expect(configs.length).toBeGreaterThan(0)
+  // null means "not given": the browser then uses no ICE servers at all
+  for (const servers of configs) expect(servers ?? []).toEqual([])
+})
+
 test.describe('language of the page (AK-20)', () => {
   for (const [locale, heading, start] of [
     ['de-DE', 'Sprache wählen', 'Übersetzung hören'],
