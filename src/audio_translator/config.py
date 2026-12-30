@@ -14,6 +14,7 @@ from pydantic import (
     ValidationError,
     ValidationInfo,
     field_validator,
+    model_validator,
 )
 
 from audio_translator.errors import ConfigError
@@ -126,6 +127,40 @@ class RecordsSection(_Model):
     dir: Path | None = None
 
 
+class WifiSection(_Model):
+    """Guest Wi-Fi shown as the first step on the QR page (PROJ-4, AK-11)."""
+
+    ssid: str = Field(min_length=1, max_length=32)
+    password: str | None = None
+    security: Literal["WPA", "WEP", "nopass"] = "WPA"
+
+    @model_validator(mode="after")
+    def _password_matches_security(self) -> WifiSection:
+        if self.security == "nopass":
+            if self.password:
+                raise ValueError("password: must be empty for security 'nopass'")
+            self.password = None
+        elif not self.password:
+            raise ValueError(f"password: required for security '{self.security}'")
+        return self
+
+
+def _default_port() -> int:
+    value = os.environ.get("PORT", "")
+    return int(value) if value.isdigit() else 8000
+
+
+class ListenersSection(_Model):
+    """Delivery to Listeners over LiveKit (PROJ-4). Off unless ``enabled: true`` (AK-2)."""
+
+    enabled: bool = False
+    address: str | None = Field(default=None, min_length=1)
+    """Host name or IP for the Listener page, QR code and LiveKit; default: detected (AK-7)."""
+    port: int = Field(default_factory=_default_port, ge=1, le=65535)
+    """Port of the Listener page (default: $PORT, else 8000)."""
+    wifi: WifiSection | None = None
+
+
 class SessionConfig(_Model):
     session: SessionSection
     input: InputSection
@@ -135,6 +170,7 @@ class SessionConfig(_Model):
     passthrough: PassthroughSection = Field(default_factory=PassthroughSection)
     output: OutputSection = Field(default_factory=OutputSection)
     records: RecordsSection = Field(default_factory=RecordsSection)
+    listeners: ListenersSection = Field(default_factory=ListenersSection)
 
 
 class LoadedConfig:

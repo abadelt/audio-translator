@@ -6,6 +6,7 @@ import asyncio
 import logging
 import shutil
 from array import array
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -222,6 +223,8 @@ class Session:
         self._stream: _OriginalStream | None = None
         self._triggers: list[asyncio.Task[None]] = []
         self._stage_failing: dict[str, bool] = {"vad": False, "recognition": False}
+        self.on_passthrough: Callable[[bool], None] | None = None
+        """Told when Passthrough starts (True) and ends (False), e.g. Listener pages (PROJ-4)."""
 
     @property
     def session_id(self) -> str:
@@ -419,6 +422,14 @@ class Session:
         self._stream = _OriginalStream(
             self, round(start * SAMPLE_RATE), self.gain, notice_tone("interrupted")
         )
+        self._notify(True)
+
+    def _notify(self, passthrough: bool) -> None:
+        if self.on_passthrough is not None:
+            try:
+                self.on_passthrough(passthrough)
+            except Exception as exc:  # an observer never stops the Session
+                self.log.warning("passthrough observer failed", error=_describe(exc))
 
     def _on_event(self, event: _Event) -> None:
         period = self._period
@@ -462,6 +473,7 @@ class Session:
         self._period = None
         self._streak = 0
         self.records.end_period(period, end)
+        self._notify(False)
         self.log.info(
             "translation back",
             stage=period.stage,
@@ -696,6 +708,7 @@ def prepare_session(
     records_dir: Path | None = None,
     simulated_clock: bool | None = None,
     log: SessionLog | None = None,
+    extra_sinks: list[OutputSink] | None = None,
 ) -> Session:
     """Validate everything, then create the Records. Raises ConfigError before creating files."""
     cfg = loaded.config
@@ -729,6 +742,7 @@ def prepare_session(
             records.close()
             shutil.rmtree(path, ignore_errors=True)
             raise ConfigError("output.speaker", f"cannot open speaker: {exc}") from None
+    sinks.extend(extra_sinks or [])
     log.bind(session=session_id)
     vad, recognition, channel = stages["vad"], stages["recognition"], stages["channel"]
     assert isinstance(vad, VadEngine)

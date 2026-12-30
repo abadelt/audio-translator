@@ -1,5 +1,5 @@
 {
-  "install": "uv sync --frozen && npm --prefix frontend ci",
+  "install": "uv sync --frozen && npm --prefix frontend ci && scripts/fetch-livekit-server.sh",
   "dev": "npm --prefix frontend run build && HOST=0.0.0.0 uv run audio-translator",
   "preview": "npm --prefix frontend run build && HOST=0.0.0.0 uv run audio-translator",
   "checks": {
