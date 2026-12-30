@@ -37,6 +37,16 @@ PUBLISHER_IDENTITY = "audio-translator"
 TOKEN_TTL = timedelta(hours=24)
 
 
+def failure_reason(exc: BaseException) -> str:
+    """A readable reason for a failed connection, never empty (e.g. TimeoutError has no text)."""
+    if isinstance(exc, TimeoutError):
+        return (
+            f"no answer within {CONNECT_TIMEOUT_S:g} s (the server or its WebRTC ports "
+            f"are not reachable)"
+        )
+    return str(exc) or type(exc).__name__
+
+
 class ChannelFeed:
     """Audio of one Language Channel on the Session time axis, waiting to be sent."""
 
@@ -256,7 +266,7 @@ class Publisher:
             from audio_translator.listeners.preflight import DeliveryError
 
             raise DeliveryError(
-                f"cannot publish to the LiveKit server at {self._url}: {exc or type(exc).__name__}"
+                f"cannot publish to the LiveKit server at {self._url}: {failure_reason(exc)}"
             ) from None
         self._log.info(
             "listener delivery connected", room=self.room_name, channels=",".join(self.channels)
