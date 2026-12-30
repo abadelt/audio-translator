@@ -18,6 +18,12 @@ if TYPE_CHECKING:
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 NO_CACHE = {"Cache-Control": "no-cache"}
+OPERATOR_PATHS = ("/operator", "/api/operator", "/assets/operator")
+
+
+def is_operator_path(path: str) -> bool:
+    """The Operator view, its API and its own script and style files (PROJ-5, AK-7)."""
+    return any(path == p or path.startswith((p + "/", p + ".", p + "-")) for p in OPERATOR_PATHS)
 
 
 def create_app(
@@ -29,7 +35,6 @@ def create_app(
     """``listeners``: the running Session's delivery (``session`` command, PROJ-4) or the web
     app's controller (PROJ-5). The Operator view exists only with ``controller``."""
     app = FastAPI(title="Audio Translator", docs_url=None, redoc_url=None, openapi_url=None)
-    from audio_translator.control.api import is_operator_path
 
     @app.middleware("http")
     async def operator_gate(

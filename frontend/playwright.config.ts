@@ -13,7 +13,7 @@ export default defineConfig({
     {
       name: 'desktop',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
-      testMatch: ['smoke.spec.ts', 'qr.spec.ts'],
+      testMatch: ['smoke.spec.ts', 'qr.spec.ts', 'operator*.spec.ts'],
     },
   ],
   webServer: {

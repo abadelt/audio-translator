@@ -25,7 +25,6 @@ from audio_translator.control.settings import AppSettings
 from audio_translator.logs import SessionLog
 
 NO_STORE = {"Cache-Control": "no-store"}
-OPERATOR_PATHS = ("/operator", "/api/operator", "/assets/operator")
 
 
 class OperatorAccess:
@@ -42,16 +41,6 @@ class OperatorAccess:
         if self.settings.remote_operator:
             return True
         return is_local_client(request.client.host if request.client else None)
-
-
-def is_operator_path(path: str) -> bool:
-    return any(
-        path == p
-        or path.startswith(p + "/")
-        or path.startswith(p + ".")
-        or path.startswith(p + "-")
-        for p in OPERATOR_PATHS
-    )
 
 
 class LoginRequest(BaseModel):
