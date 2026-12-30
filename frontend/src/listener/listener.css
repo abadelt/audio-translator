@@ -1,0 +1,53 @@
+/* Listener page: dark by default, light if the phone is set to light (docs/design-system.md) */
+:root {
+  --bg: #0f1115;
+  --surface: #1a1d24;
+  --border: #2c313b;
+  --text: #e8eaed;
+  --text-muted: #9aa1ad;
+  --accent: #4c8dff;
+  --on-accent: #0f1115;
+  --ok: #3fb950;
+  --warn: #d29922;
+  --error: #f85149;
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #ffffff;
+    --surface: #f4f5f7;
+    --border: #d9dce1;
+    --text: #16181d;
+    --text-muted: #5b6270;
+    --accent: #1f5fd6;
+    --on-accent: #ffffff;
+    --ok: #1a7f37;
+    --warn: #9a6700;
+    --error: #cf222e;
+    color-scheme: light;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+button {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
