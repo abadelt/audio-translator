@@ -1,13 +1,15 @@
-# Running at an event (Listener delivery, PROJ-4)
+# Running at an event (Operator view PROJ-5, Listener delivery PROJ-4)
 
 Listeners scan a QR code and hear the Language Channel on their phone, without an app or a
-login. One machine at the venue runs the LiveKit server and the `session` command; phones reach
+login. One machine at the venue runs the LiveKit server and the web app (`audio-translator`);
+the Operator starts, watches and stops the Session in the browser on that machine. Phones reach
 it over the venue Wi-Fi with plain HTTP. Nothing needs the internet.
 
 ```
 phones ──Wi-Fi──► venue network ──► this machine
-                                    ├─ Listener page + QR page   (port 8000, TCP)
-                                    └─ LiveKit server            (7880 TCP, 7881 TCP, 7882 UDP)
+                                    ├─ web app: Listener page, QR page   (port 8000, TCP)
+                                    │           Operator view /operator  (this machine only)
+                                    └─ LiveKit server                    (7880 TCP, 7881 TCP, 7882 UDP)
 ```
 
 ## 1. Before the event
@@ -22,12 +24,27 @@ phones ──Wi-Fi──► venue network ──► this machine
    ```
 
    Copy both lines into `.env`.
-2. **Address of the machine in the venue network**, e.g. `192.168.1.20`. The session command
-   prints all addresses it finds and the one it uses. Set it in `.env` as `LIVEKIT_NODE_IP`
-   (LiveKit tells the phones where to send audio) and, if the machine has several networks,
-   in the Session config as `listeners.address`.
-3. **Install and build** (once): `uv sync`, `npm --prefix frontend ci`,
-   `npm --prefix frontend run build`.
+2. **Operator password and cookie key.** The Operator view is locked until both are set; the
+   example values from `.env.example` count as not set. Choose a password the Operator can type
+   and a long random key for the login cookie, and put both into `.env`:
+
+   ```bash
+   python3 -c "import secrets; print('SESSION_SECRET=' + secrets.token_urlsafe(32))"
+   # OPERATOR_PASSWORD=<a password of your choice>
+   ```
+
+   A login lasts 12 hours (also across restarts of the app). Changing the password ends all
+   logins. Five wrong passwords in a row lock the login for 30 seconds.
+3. **Address of the machine in the venue network**, e.g. `192.168.1.20`. The app prints all
+   addresses it finds and the one it uses. Set it in `.env` as `LIVEKIT_NODE_IP` (LiveKit tells
+   the phones where to send audio) and, if the machine has several networks, as `AT_ADDRESS`.
+4. **Session configs** in the config folder (`AT_CONFIG_DIR`, default `config/`): one YAML file
+   per prepared Session with engines, time limits and `listeners: {enabled: true}` (see
+   [`config/README.md`](../config/README.md)). The Operator only chooses among them; the audio
+   input can be changed in the browser. Optional guest Wi-Fi for the QR page: `AT_WIFI_SSID`,
+   `AT_WIFI_PASSWORD` (and `AT_WIFI_SECURITY`: `WPA`, `WEP` or `nopass`).
+5. **Install and build** (once): `uv sync` (with a microphone or mixing desk:
+   `uv sync --extra audio`), `npm --prefix frontend ci`, `npm --prefix frontend run build`.
 
 ## 2. Start LiveKit
 
@@ -50,9 +67,55 @@ LIVEKIT_KEYS="$LIVEKIT_API_KEY: $LIVEKIT_API_SECRET" NODE_IP="$LIVEKIT_NODE_IP" 
 For many Listeners on Linux, raise the UDP buffer (LiveKit warns otherwise):
 `sudo sysctl -w net.core.rmem_max=5000000 net.core.rmem_default=5000000`.
 
-## 3. Start the Session
+## 3. Start the app and the Session
 
-The Session config needs a `listeners` section (see [`config/README.md`](../config/README.md)):
+```bash
+set -a; . ./.env; set +a     # LIVEKIT_URL stays ws://localhost:7880 on this machine
+uv run audio-translator
+```
+
+The app runs until Ctrl+C, also between Sessions. It prints the address of the Listener page,
+the QR page, a QR code and the address of the Operator view. The QR page already shows the final
+address before the first Session, so it can be projected or printed early; Listeners who arrive
+early read "The Session hasn't started yet" and their page switches by itself once it starts.
+
+On this machine, open **http://localhost:8000/operator** and log in. Then:
+
+1. **Choose a config** from the list. Invalid configs are listed with the field and the reason
+   and cannot be started; after editing a file, click "Reload list".
+2. **Audio input:** the input of the config is preselected; any connected recording device can
+   be chosen instead (for the next Session only, the file is not changed). A device that is not
+   connected is marked "not connected". The level meter shows whether sound arrives ("No signal"
+   after 5 s of silence, "Too loud" when the input overdrives); nothing is recorded meanwhile.
+3. **Start session.** The checks from PROJ-4 run first (real time, address, keys, LiveKit within
+   5 s); a failing check shows the cause and what to do, nothing is written, and you can try
+   again. Once running, the view shows tiles for the input, each stage, the Listener delivery
+   (number of connected Listeners) and the Language Channel with its Lag.
+4. **Source Language switch** at the top: when the Speaker switches to the Target Language,
+   click it. What was said before is still spoken, then Listeners hear the Speaker directly at
+   normal volume. Click back when the Speaker switches back.
+5. **"Play original audio"** when the translation runs but makes no sense: Listeners hear the
+   original (quieter, with the notice tone) until you click "Resume translation".
+6. **Stop session** asks for confirmation in the page. Afterwards the view shows a summary
+   (how it ended, Segments, Passthrough, Lag, the Records folder) until the next start.
+
+The Session keeps running when the browser is closed. Ctrl+C in the terminal ends a running
+Session in order (Records complete, Listener pages show "The Session has ended") and then the
+app; a second Ctrl+C ends at once.
+
+### Operator view from another device (only if needed)
+
+By default the Operator view and its API answer only on this machine; any other device gets
+"404 Not Found", even with the right password. To reach it from another laptop, set
+`AT_OPERATOR_REMOTE=1` and restart the app; it then warns in the terminal. **Risk:** without
+HTTPS the password and the login cookie travel unencrypted, so anyone in the same Wi-Fi could
+read them and control the Session. Only do this in a **separate network** for the Operator (own
+Wi-Fi or cable, not the guest Wi-Fi of the Listeners).
+
+### Alternative: the `session` command
+
+Without the Operator view, one Session can still run straight from the terminal, as before
+PROJ-5 (also without an Operator password). Address, port and Wi-Fi then come from the config:
 
 ```yaml
 listeners:
@@ -65,7 +128,7 @@ listeners:
 ```
 
 ```bash
-set -a; . ./.env; set +a     # LIVEKIT_URL stays ws://localhost:7880 on this machine
+set -a; . ./.env; set +a
 uv run audio-translator session --config config/my-event.yaml
 ```
 
@@ -73,11 +136,12 @@ Before anything starts, the command checks: real time (no `--fast`), the address
 (present, not the development keys on the network, accepted by LiveKit), the port of the page,
 and that LiveKit answers within 5 s. If a check fails it stops with a message and exit code 4,
 and no Records are written. Once running it prints the address of the Listener page, the address
-of the QR page and a QR code.
+of the QR page and a QR code. Ctrl+C ends the Session: the pages show "The Session has ended".
 
-During the Session a LiveKit failure does not stop the translation or the Records; the log notes
-`listener delivery: LiveKit connection lost` and `... connection back`, and the pages play on by
-themselves once LiveKit is back. Ctrl+C ends the Session: the pages show "The Session has ended".
+In both ways a LiveKit failure during the Session does not stop the translation or the Records;
+the log notes `listener delivery: LiveKit connection lost` and `... connection back`, the
+Operator view shows the delivery tile as `Failed`, and the pages play on by themselves once
+LiveKit is back.
 
 ## 4. Ports and firewall
 
@@ -85,7 +149,7 @@ Open these ports on the machine for the venue network (and only there):
 
 | Port | Protocol | What |
 |---|---|---|
-| 8000 (`listeners.port`) | TCP | Listener page, QR page, keys for Listeners |
+| 8000 (`PORT`; `listeners.port` with the `session` command) | TCP | Listener page, QR page, keys for Listeners |
 | 7880 | TCP | LiveKit signalling (WebSocket) |
 | 7881 | TCP | LiveKit audio over TCP (fallback if UDP is blocked) |
 | 7882 | UDP | LiveKit audio over UDP (normal case) |
@@ -96,7 +160,7 @@ and `sudo ufw allow from 192.168.1.0/24 to any port 7882 proto udp`.
 ## 5. QR page
 
 Open the QR page (`http://<address>:8000/qr`) on the projector or print it (one A4 page). With
-`listeners.wifi` it shows the Wi-Fi QR code as step 1, because the page is only reachable from the
+the Wi-Fi settings (`AT_WIFI_SSID`; `listeners.wifi` with the `session` command) it shows the Wi-Fi QR code as step 1, because the page is only reachable from the
 venue network. **Only put a guest Wi-Fi there**: the password is visible to everyone in the room.
 
 ## 6. Wi-Fi at the venue
@@ -111,7 +175,7 @@ venue network. **Only put a guest Wi-Fi there**: the password is visible to ever
 
 ## 7. Load test on the event machine
 
-With a Session running (e.g. a long demo talk), start from a second machine in the same network
+With a Session running (e.g. a long demo talk started in the Operator view), start from a second machine in the same network
 (or on the event machine itself):
 
 ```bash
@@ -126,7 +190,7 @@ and statistics, none was slow to connect and the loss is below 1 %; otherwise ex
 
 ## 8. Privacy
 
-The pages set no cookies and load nothing from the internet. They also use no STUN or TURN
+The Listener and QR pages set no cookies and load nothing from the internet. They also use no STUN or TURN
 servers: LiveKit offers public ones (Google, Twilio) by default, the Listener page ignores them,
 so no third party sees a phone's IP address. Phones reach LiveKit directly in the venue Wi-Fi. Neither the log nor the Records
 contain IP addresses or anything else about Listeners; each connection gets a random identity
@@ -135,9 +199,11 @@ of phones: do not keep it after the event.
 
 ## 9. Checklist on site
 
-- [ ] `.env` with own keys, `LIVEKIT_NODE_IP` set
+- [ ] `.env` with own keys, `LIVEKIT_NODE_IP`, `OPERATOR_PASSWORD` and `SESSION_SECRET` set
 - [ ] LiveKit running (`curl http://<address>:7880` answers `OK`)
-- [ ] Session started, addresses printed, QR page on the projector
+- [ ] App started (`uv run audio-translator`), addresses printed, QR page on the projector
+- [ ] Operator view: logged in, config chosen, the level meter moves when the Speaker talks
+- [ ] Session started, all tiles `OK`
 - [ ] iPhone (Safari) and Android (Chrome): scan, choose the language, "Start listening", hear it
       on headphones; lock the screen for some minutes, audio goes on
 - [ ] Load test passed
