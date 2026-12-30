@@ -39,7 +39,7 @@ Nächste freie ID: PROJ-19
   - PROJ-9 (needs PROJ-6)
   - PROJ-11 (needs PROJ-4)
   - PROJ-8 (needs PROJ-7)
-  - PROJ-18 (needs PROJ-4; earlier if audio stops on locked phones without HTTPS)
+  - PROJ-18 (needs PROJ-4; earlier if audio stops on locked Android phones without HTTPS; iPhone is fine)
 - **P2 (M3: language switching and alternative engines):**
   - PROJ-12 (needs PROJ-7)
   - PROJ-13 (needs PROJ-2 for the benchmark comparison)
@@ -49,6 +49,13 @@ Nächste freie ID: PROJ-19
   - PROJ-16 (needs PROJ-14, PROJ-2)
 
 Project setup (scaffolding, LiveKit container, environment variables) is not a feature; it is part of `/init`.
+
+## Open checks before the first event
+
+Left over from the PROJ-4 review (merged 2026-12-30). They need hardware that wasn't available; tick them off here.
+
+- [ ] **Android phone (PROJ-4, AK-38, AK-39):** Chrome in the venue Wi-Fi over plain HTTP: sound through headphones, and sound keeps playing with the screen locked for 10 minutes. Passed on an iPhone (Safari) on 2026-12-30. If sound stops on Android, PROJ-18 moves up.
+- [ ] **Full load test (PROJ-4, AK-32):** 200 Listeners for 5 minutes on the event machine, with the venue setup from `docs/venue.md`. So far only 40 Listeners for 25 s on a Mac (0.00 % loss).
 
 ## Carry-overs for upcoming specs
 
