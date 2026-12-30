@@ -48,7 +48,8 @@ Defined as CSS custom properties; the values are a starting point.
 - Listening screen:
   - large channel name
   - large **status indicator** (pill with icon + text): `Live`, `Original audio` (Passthrough), `Connecting…`, `Connection lost`
-  - a single prominent button "Change language"
+  - a single prominent button that toggles "Start listening" / "Stop listening"
+  - "Change language" as a smaller secondary button, only when there is more than one Language Channel
   - captions area (later, PROJ-11)
 - A start button that unlocks audio ("Start listening"), because mobile browsers allow autoplay only after a user interaction.
 - No menus, no settings, no login.

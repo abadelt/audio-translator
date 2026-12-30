@@ -1,13 +1,13 @@
 # Features
 
-Nächste freie ID: PROJ-18
+Nächste freie ID: PROJ-19
 
 | ID | Feature | Status | Ordner |
 |----|---------|--------|--------|
 | PROJ-1 | Session pipeline with fake engines (audio input → Segmentation → recognition → translation → speech synthesis, one Language Channel de→en, engines swappable by config, Lag per Segment, transcript files) | Approved | features/PROJ-1-session-pipeline-fake-engines/ |
 | PROJ-2 | Replay harness and Lag report (recorded talks as live input, Lag median/p95 start- and end-based, translation quality) | Approved | features/PROJ-2-replay-harness-lag-report/ |
 | PROJ-3 | Passthrough on stage failure (original audio at reduced volume + notice, automatic recovery, failures contained per channel) | Approved | features/PROJ-3-passthrough-on-stage-failure/ |
-| PROJ-4 | Listener page (QR code, pick a Language Channel, listen over WebRTC/LiveKit) | Roadmap | |
+| PROJ-4 | Listener page (QR code, pick a Language Channel, listen over WebRTC/LiveKit) | Planned | features/PROJ-4-listener-page/ |
 | PROJ-5 | Operator view (password, start/stop Session, switch Source Language, health and Lag per stage and channel) | Roadmap | |
 | PROJ-6 | Cloud engines de→en (recognition, translation, speech synthesis through EU providers; budget cap) | Roadmap | |
 | PROJ-7 | Several Language Channels (en, de, fr, nl; original audio when Source = Target Language) | Roadmap | |
@@ -21,6 +21,7 @@ Nächste freie ID: PROJ-18
 | PROJ-15 | Separate processes or containers per stage | Roadmap | |
 | PROJ-16 | Fully offline operation and GPU replay benchmark (final model choice) | Roadmap | |
 | PROJ-17 | Light CPU engines (Silero VAD, Pocket TTS or Piper, possibly Nemotron on CPU; smoke tests with real audio; license check incl. Piper GPL) | Roadmap | |
+| PROJ-18 | HTTPS for the Listener page (real domain and certificate, e.g. Let's Encrypt; keep the phone screen on) | Roadmap | |
 
 ## Bau-Reihenfolge
 
@@ -29,7 +30,7 @@ Nächste freie ID: PROJ-18
   - PROJ-2 (needs PROJ-1)
   - PROJ-3 (needs PROJ-1)
   - PROJ-4 (needs PROJ-1)
-  - PROJ-5 (needs PROJ-1, PROJ-3 for health)
+  - PROJ-5 (needs PROJ-1, PROJ-3 for health, PROJ-4)
   - PROJ-6 (needs PROJ-1; measured with PROJ-2)
   - PROJ-17 (needs PROJ-1; after PROJ-6)
 - **P1 (M2: breadth):**
@@ -38,6 +39,7 @@ Nächste freie ID: PROJ-18
   - PROJ-9 (needs PROJ-6)
   - PROJ-11 (needs PROJ-4)
   - PROJ-8 (needs PROJ-7)
+  - PROJ-18 (needs PROJ-4; earlier if audio stops on locked phones without HTTPS)
 - **P2 (M3: language switching and alternative engines):**
   - PROJ-12 (needs PROJ-7)
   - PROJ-13 (needs PROJ-2 for the benchmark comparison)
@@ -55,3 +57,4 @@ Found in reviews; `/write-spec` must cover them in the named feature.
 - **PROJ-3 (from the PROJ-1 review, 2026-12-17):** the stage time limit applies only to the stages inside the cascade engine, not to the Language Channel engine as a whole. A channel engine that never answers (e.g. a future alternative engine, PROJ-13) blocks playback for good: the Session goes silent and never ends. PROJ-3 needs a time limit around the whole Language Channel engine, with Passthrough while it fails. _Covered by the PROJ-3 spec (AK-3, AK-4)._
 - **PROJ-2 (from the PROJ-1 review, 2026-12-17):** with zero engine time, the example Session already reaches a start-based Lag of up to 5.5 s, because Segments run up to the 5 s forced cut (and sentences of ~3.7 s). Real engines add 1–2 s, so median ≤ 3 s and p95 ≤ 5 s look out of reach with the current Segmentation values. The replay report must show Lag broken down by Segment length and cut reason, to decide shorter limits (e.g. a forced cut at ~3 s) in PROJ-10.
 - **PROJ-2 follow-up (from the PROJ-3 spec, 2026-12-17):** PROJ-3 adds the Segment status `passthrough` and Passthrough periods per channel. Once both PROJ-2 and PROJ-3 are merged, the Lag report must count `passthrough` Segments separately (not in the Lag statistics, not as `failed`) and show Passthrough periods and their total duration. _Covered by the PROJ-3 spec (AK-30 to AK-33)._
+- **PROJ-5 (from the PROJ-4 spec, 2026-12-30):** PROJ-4 serves the Listener page only while the `session` command runs. PROJ-5 must run the web app permanently, let the Operator start and stop the Session in the browser, and show Listeners who arrive early "The Session hasn't started yet".
