@@ -83,6 +83,12 @@ Während der QA gefunden und behoben:
 - **B-3 (Low, behoben):** Der letzte Ton kam ~30 ms nach „Session beendet" an; die Session wartet nun 0,5 s.
 - **B-4 (Low, behoben):** `devkey`-Warnung von PyJWT im Terminal.
 
+Aus dem Review vor dem Merge (alle behoben, mit Tests):
+- **R-1 (macOS, behoben):** `scripts/fetch-livekit-server.sh` kannte nur Linux. Auf macOS nutzt es jetzt `livekit-server` aus dem PATH (Homebrew), sonst Meldung `brew install livekit`. Die E2E-Tests (`frontend/e2e/support/stack.ts`) suchen das Programm ebenfalls im PATH, `scripts/dev-listeners.sh` geht über das Skript. Linux unverändert. Geprüft mit nachgestelltem `uname` (Darwin): ohne Programm Exit 1 mit Hinweis, mit Programm im PATH dessen Pfad.
+- **R-2 (AK-6 auf macOS, behoben):** Mit `SO_REUSEADDR` durfte auf BSD/macOS `0.0.0.0` neben `127.0.0.1` binden (und umgekehrt). Vor dem Binden prüft die Session jetzt, ob ein Programm auf dem Port Verbindungen annimmt; wenn ja, Abbruch mit der Port-Meldung. `SO_REUSEADDR` bleibt, damit ein Neustart direkt nach einer Session geht. Tests: Port belegt auf `127.0.0.1` bzw. `0.0.0.0` in allen Kombinationen, Neustart mit Socket in TIME_WAIT. Auf macOS selbst konnte ich nicht testen (Factory läuft auf Linux).
+- **R-3 (AK-32, behoben):** Der Lasttest vergleicht jetzt je Listener die empfangenen Pakete mit den erwarteten (50 Pakete/s für die verbundene Zeit, 0,5 s Anlaufzeit je Verbindung). Gemessen mit echtem LiveKit: ~50,2 Pakete/s. Listener ohne Ton oder ohne Statistik lassen den Test scheitern und stehen im Bericht (`Without audio`, `Without statistics`, mit Nummern), Statistikfehler stehen unter „Errors seen“.
+- **R-4 (behoben):** Startfehler nennen immer einen Grund. Bei Zeitüberschreitung: „no answer within 5 s (the server or its WebRTC ports are not reachable)“, sonst Text bzw. Name der Exception.
+
 ## Sicherheit
 - Listener können nur hören (Schlüssel ohne Senderechte, verborgen); der Raumname ist zufällig pro Session; der Publisher-Schlüssel verlässt den Server nie.
 - Die geheimen LiveKit-Schlüssel stehen nur in der Umgebung, nie in Meldungen oder Logs (getestet).
@@ -92,7 +98,7 @@ Während der QA gefunden und behoben:
 - Hinweis: LiveKits eigenes Log enthält Verbindungsdaten der Handys; `docs/venue.md` weist darauf hin.
 
 ## Automatisierte Tests
-- Python (pytest): 191 Tests, davon neu 41 Unit-Tests (`tests/test_listeners_unit.py`) und 14 Tests mit echtem LiveKit-Server (`tests/test_listeners_livekit.py`, ~2 Minuten).
+- Python (pytest): 203 Tests, davon neu 53 Unit-Tests (`tests/test_listeners_unit.py`) und 14 Tests mit echtem LiveKit-Server (`tests/test_listeners_livekit.py`, ~2 Minuten).
 - Frontend (Vitest): Statuslogik und Sprachwahl (15 Tests).
 - E2E (Playwright, Chromium, echte Session + LiveKit pro Testgruppe): 27 Tests in `e2e/listener.spec.ts`, `e2e/listener-outage.spec.ts`, `e2e/qr.spec.ts`, `e2e/smoke.spec.ts`.
 - Frischer Checkout (Abnahme Runde 2, B-2): `frontend/dist` ist nicht im Repo und der Check `test` läuft vor `build`. Eine Session-Fixture (`frontend_built` in `tests/conftest.py`) baut die Listener-Seite deshalb bei Bedarf einmal vor den Listener-Tests. Geprüft: `frontend/dist` gelöscht, `uv run pytest` → 191 passed. Ein neuer Unit-Test prüft die Meldung, wenn die Seite fehlt.

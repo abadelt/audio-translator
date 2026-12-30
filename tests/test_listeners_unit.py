@@ -228,6 +228,43 @@ def test_ak6_port_in_use_is_named(tmp_path: Path) -> None:
             run_preflight(tmp_path, {"enabled": True, "address": "localhost", "port": port}, env)
 
 
+@pytest.mark.parametrize(
+    ("held_on", "address"),
+    [("127.0.0.1", "0.0.0.0"), ("0.0.0.0", "localhost"), ("127.0.0.1", "localhost")],
+)
+def test_ak6_port_held_by_another_program_is_refused(held_on: str, address: str) -> None:
+    # On macOS/BSD, SO_REUSEADDR alone would let 0.0.0.0 and 127.0.0.1 share the port
+    with socket.socket() as busy:
+        busy.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        busy.bind((held_on, 0))
+        busy.listen()
+        port = busy.getsockname()[1]
+        with pytest.raises(DeliveryError, match=f"port {port} .*already in use"):
+            preflight.bind_port(address, port)
+
+
+def test_ak6_probe_sees_a_listening_program() -> None:
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        port = busy.getsockname()[1]
+        assert preflight._someone_listens("127.0.0.1", port)
+    assert not preflight._someone_listens("127.0.0.1", port)
+
+
+def test_ak6_port_can_be_taken_again_right_after_a_session() -> None:
+    first = preflight.bind_port("localhost", 0)
+    port = first.getsockname()[1]
+    first.setblocking(True)
+    with socket.create_connection(("127.0.0.1", port)) as client:
+        conn, _ = first.accept()
+        conn.close()  # the server closes first: its side stays in TIME_WAIT
+        client.recv(1)
+    first.close()
+    again = preflight.bind_port("localhost", port)
+    again.close()
+
+
 # --- the audio feed to LiveKit ------------------------------------------------------------
 
 
@@ -294,6 +331,31 @@ def make_publisher() -> Publisher:
         channels=["en"],
         log=SessionLog(),
     )
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (TimeoutError(), "no answer within 5 s"),
+        (ConnectionError(), "ConnectionError"),
+        (RuntimeError("engine: bad token"), "engine: bad token"),
+    ],
+)
+def test_ak3_start_failure_always_names_a_reason(
+    error: Exception, reason: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publisher = make_publisher()
+
+    async def fail() -> None:
+        raise error
+
+    monkeypatch.setattr(publisher, "_connect", fail)
+    with pytest.raises(DeliveryError) as exc:
+        asyncio.run(publisher.start())
+    message = str(exc.value)
+    assert message.startswith("cannot publish to the LiveKit server at ws://localhost:7880: ")
+    assert reason in message
+    assert not message.rstrip().endswith(":")
 
 
 def make_client(wifi: WifiSection | None = None) -> TestClient:
@@ -441,6 +503,48 @@ def test_ak32_passes_only_if_all_connected_none_failed_and_loss_below_1_pct() ->
     assert lossy.loss_pct == pytest.approx(100 * 30 / 2030)
     assert not lossy.passed
     assert Report(2, 20, "en", [result(lost=10), result()]).passed
+
+
+def test_ak32_listeners_without_audio_fail_and_are_named() -> None:
+    # 200 connected, every second one without a single packet (the reviewer's case)
+    results = [result() if i % 2 else result(received=0) for i in range(200)]
+    report = Report(200, 20, "en", results)
+    assert report.connected == 200 and report.failed == 0
+    assert report.without_audio == list(range(1, 201, 2))
+    assert report.loss_pct > 40
+    assert not report.passed
+    text = report.text()
+    assert "Without audio:      100 (Listener #1, #3," in text
+    assert "+80 more" in text and "Result: FAILED" in text
+
+
+def test_ak32_audio_missing_while_connected_counts_as_loss() -> None:
+    # 20 s connected → ~975 packets expected; 900 arrived, none reported lost
+    report = Report(1, 20, "en", [result(received=900)])
+    assert report.without_audio == []
+    assert report.loss_pct == pytest.approx(100 * 75 / 975)
+    assert not report.passed
+
+
+def test_ak32_listeners_without_statistics_fail_and_are_named() -> None:
+    report = Report(2, 20, "en", [result(), result(received=0, stats_missing=1)])
+    assert report.without_stats == [2]
+    assert report.without_audio == []
+    assert not report.passed
+    assert "Without statistics: 1 (Listener #2)" in report.text()
+
+
+def test_ak32_statistics_error_is_recorded() -> None:
+    from audio_translator.listeners import loadtest
+
+    class BrokenRoom:
+        async def get_rtc_stats(self) -> Any:
+            raise RuntimeError("engine closed")
+
+    listener = ListenerResult(connected_once=True)
+    asyncio.run(loadtest._collect(BrokenRoom(), listener))  # type: ignore[arg-type]
+    assert listener.stats_missing == 1
+    assert any("engine closed" in e for e in listener.errors)
 
 
 def test_ak32_time_without_connection_counts_as_loss() -> None:
