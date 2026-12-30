@@ -1,0 +1,36 @@
+# Short fake test set: the PROJ-1 samples in both directions, accelerated (AK-32).
+# Runs in every check (tests/test_replay_fake_short.py) against the checked-in baseline.
+#   uv run audio-translator replay run replay/fake-short.yaml
+# Paths are relative to this file.
+name: fake-short
+
+testset:
+  name: fake-short (PROJ-1-Beispiele de->en und en->de)
+  recordings:
+    - name: demo-de
+      source_language: de
+      target_language: en
+      audio: ../samples/demo-de/audio.wav
+      script: ../samples/demo-de/script.yaml
+      references:
+        transcript: ../samples/demo-de/reference-transcript.txt
+        translations:
+          en: ../samples/demo-de/reference-en.txt
+    - name: demo-en
+      source_language: en
+      target_language: de
+      audio: ../samples/demo-en/audio.wav
+      script: ../samples/demo-en/script.yaml
+      references:
+        transcript: ../samples/demo-en/reference-transcript.txt
+        translations:
+          de: ../samples/demo-en/reference-de.txt
+
+engine_config: engines-fake.yaml
+
+# Fake runs check only the baseline and the share of failed Segments. The Lag target
+# (median <= 3 s, p95 <= 5 s) is always shown in the report, but is no limit here.
+limits:
+  failed_max_pct: 0
+
+baseline: fake-short.baseline.json

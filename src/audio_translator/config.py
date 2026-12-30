@@ -179,12 +179,16 @@ def parse_config(data: Any, path: Path | None = None) -> LoadedConfig:
     return LoadedConfig(config, path)
 
 
+_YAML_LOADER: type[yaml.SafeLoader] = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+"""libyaml when available: long scripts (90 minutes, 15k words) load much faster."""
+
+
 def load_yaml(path: Path, field: str) -> Any:
     if not path.is_file():
         raise ConfigError(field, f"file not found: {path}")
     try:
         with path.open(encoding="utf-8") as fh:
-            return yaml.safe_load(fh)
+            return yaml.load(fh, Loader=_YAML_LOADER)
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise ConfigError(field, f"cannot read {path}: {exc}") from None
 

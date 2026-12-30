@@ -115,7 +115,49 @@ def build_parser() -> argparse.ArgumentParser:
         "or ./data/sessions)",
     )
     session.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING"])
+
+    replay = sub.add_parser("replay", help="replay harness: test set → Lag and quality report")
+    rsub = replay.add_subparsers(dest="replay_command", required=True)
+    run = rsub.add_parser("run", help="run a test set (run config) and write the report")
+    run.add_argument("config", type=Path, help="run config (YAML)")
+    run.add_argument("--runs-dir", type=Path, help="folder for the run (default: runs_dir)")
+    run.add_argument("--baseline", type=Path, help="baseline file (default: baseline)")
+    run.add_argument(
+        "--comet",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="measure COMET (needs: uv sync --extra comet); default: comet in the run config",
+    )
+    base = rsub.add_parser("baseline", help="make a complete, passed run the new baseline")
+    base.add_argument("run_dir", type=Path, help="folder of the run")
+    base.add_argument("--baseline", type=Path, help="baseline file (default: the run's)")
+    gen = rsub.add_parser("generate", help="generate the long test talk")
+    gen.add_argument("settings", type=Path, help="generator settings (YAML)")
+    gen.add_argument("--direction", required=True, choices=["de-en", "en-de"])
+    gen.add_argument("--out", type=Path, required=True, help="target folder")
     return parser
+
+
+def replay_main(args: argparse.Namespace) -> int:
+    from audio_translator.replay import harness
+
+    if args.replay_command == "run":
+        return harness.run_command(
+            args.config, runs_dir=args.runs_dir, baseline=args.baseline, comet=args.comet
+        )
+    if args.replay_command == "baseline":
+        return harness.baseline_command(args.run_dir, baseline=args.baseline)
+    from audio_translator.replay.generator import generate, load_settings
+
+    try:
+        settings = load_settings(args.settings, "settings")
+    except ConfigError as exc:
+        harness.print_issues("Invalid generator settings:", exc)
+        return EXIT_CONFIG
+    source, target = args.direction.split("-")
+    talk = generate(settings, source, target, args.out)
+    print(f"{talk.folder}: {talk.duration_s:.0f} s, {len(talk.sections)} sections")
+    return EXIT_OK
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -130,5 +172,7 @@ def main(argv: list[str] | None = None) -> int:
         return run_session(
             args.config, fast=args.fast, records_dir=args.records_dir, log_level=args.log_level
         )
+    if args.command == "replay":
+        return replay_main(args)
     serve()
     return EXIT_OK

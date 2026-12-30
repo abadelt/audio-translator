@@ -39,9 +39,29 @@ REGISTRY: dict[str, dict[str, EngineFactory]] = {
 }
 
 
+SIMULATED_CLOCK_ENGINES: dict[str, set[str]] = {
+    "vad": {"fake", "energy"},
+    "recognition": {"fake"},
+    "translation": {"fake"},
+    "synthesis": {"fake"},
+    "channel": {"cascade"},
+}
+"""Engines that run correctly with the simulated clock (no real I/O, no threads)."""
+
+
+def supports_simulated_clock(stage: str, name: str) -> bool:
+    """True if this engine may run in the accelerated mode; all others need real time."""
+    return name in SIMULATED_CLOCK_ENGINES.get(stage, set())
+
+
 def register_engine(stage: str, name: str, factory: EngineFactory) -> None:
     """Make an engine available under ``name`` for ``stage``."""
     REGISTRY[stage][name] = factory
+
+
+def mark_simulated_clock_safe(stage: str, name: str) -> None:
+    """Declare that an engine may run in the accelerated mode (e.g. a test engine)."""
+    SIMULATED_CLOCK_ENGINES.setdefault(stage, set()).add(name)
 
 
 def _import_factory(path: str) -> EngineFactory:
