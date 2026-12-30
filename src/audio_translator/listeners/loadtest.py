@@ -5,8 +5,11 @@ same way phones do (Session info and listen-only key from the Listener page, the
 channel's audio track from LiveKit) and keeps them connected for the given time. A Listener
 that loses its connection tries again every 2 s, like the page.
 
-Audio loss = packets lost on the way plus the packets missed while a Listener was not
-connected, relative to all packets it should have received.
+Audio loss is counted per Listener against the packets it should have received: the
+channel sends one packet every 20 ms (no DTX), so a Listener connected for ``up_s`` seconds
+should get about 50 packets per second. Missing = packets lost on the way, packets that
+never arrived while connected (no audio), and the packets missed while not connected.
+A Listener without any audio or without statistics fails the test and is named in the report.
 """
 
 from __future__ import annotations
@@ -28,6 +31,10 @@ if TYPE_CHECKING:
 RETRY_S = 2.0
 CONNECT_TIMEOUT_S = 10.0
 MAX_LOSS_PCT = 1.0
+PACKETS_PER_S = 50.0
+"""The channel's Opus packets per second (20 ms frames, DTX off in the publisher)."""
+STARTUP_GRACE_S = 0.5
+"""Time after subscribing until the first packet may arrive; not counted as loss."""
 EXIT_PASSED = 0
 EXIT_FAILED = 1
 EXIT_USAGE = 2
@@ -47,7 +54,24 @@ class ListenerResult:
     up_s: float = 0.0
     down_s: float = 0.0
     """Time without a connection after the first one (missed audio)."""
+    stats_missing: int = 0
+    """Connections whose statistics could not be read (audio unknown)."""
     errors: list[str] = field(default_factory=list)
+
+    @property
+    def expected(self) -> float:
+        """Packets this Listener should have received while it was connected."""
+        return PACKETS_PER_S * max(self.up_s - STARTUP_GRACE_S * (1 + self.reconnects), 0.0)
+
+    @property
+    def not_arrived(self) -> float:
+        """Packets neither received nor reported lost while connected."""
+        return max(self.expected - self.received - self.lost, 0.0)
+
+    @property
+    def missed(self) -> float:
+        """Packets sent while this Listener was not connected."""
+        return PACKETS_PER_S * self.down_s
 
 
 @dataclass
@@ -67,24 +91,36 @@ class Report:
         return sum(not r.connected_once or not r.connected_at_end for r in self.results)
 
     @property
+    def without_audio(self) -> list[int]:
+        """Listeners (numbered from 1) that connected but never received a packet."""
+        return [
+            i
+            for i, r in enumerate(self.results, 1)
+            if r.connected_once and r.received == 0 and not r.stats_missing
+        ]
+
+    @property
+    def without_stats(self) -> list[int]:
+        """Listeners (numbered from 1) whose statistics could not be read."""
+        return [i for i, r in enumerate(self.results, 1) if r.stats_missing]
+
+    @property
     def loss_pct(self) -> float:
         received = sum(r.received for r in self.results)
-        lost = sum(r.lost for r in self.results)
-        up = sum(r.up_s for r in self.results)
-        rate = received / up if up > 0 else 0.0
-        missed = sum(r.down_s for r in self.results) * rate
-        total = received + lost + missed
+        missing = sum(r.lost + r.not_arrived + r.missed for r in self.results)
+        total = received + missing
         if total <= 0:
             return 100.0
-        return 100.0 * (lost + missed) / total
+        return 100.0 * missing / total
 
     @property
     def passed(self) -> bool:
         return (
             self.connected == self.listeners
             and self.failed == 0
+            and not self.without_audio
+            and not self.without_stats
             and self.loss_pct < MAX_LOSS_PCT
-            and sum(r.received for r in self.results) > 0
         )
 
     def text(self) -> str:
@@ -95,14 +131,24 @@ class Report:
             f"Connected:          {self.connected} of {self.listeners}",
             f"Permanently failed: {self.failed}",
             f"Reconnects:         {sum(r.reconnects for r in self.results)}",
+            f"Without audio:      {_numbers(self.without_audio)}",
+            f"Without statistics: {_numbers(self.without_stats)}",
             f"Audio loss:         {self.loss_pct:.2f} % (limit < {MAX_LOSS_PCT:g} %)",
             f"Result: {verdict} (needs: all connected, none failed permanently, "
-            f"loss < {MAX_LOSS_PCT:g} %)",
+            f"all with audio and statistics, loss < {MAX_LOSS_PCT:g} %)",
         ]
         errors = sorted({e for r in self.results for e in r.errors})
         if errors:
             lines.append("Errors seen: " + "; ".join(errors[:5]))
         return "\n".join(lines)
+
+
+def _numbers(listeners: list[int]) -> str:
+    if not listeners:
+        return "0"
+    shown = ", ".join(f"#{i}" for i in listeners[:20])
+    more = f", +{len(listeners) - 20} more" if len(listeners) > 20 else ""
+    return f"{len(listeners)} (Listener {shown}{more})"
 
 
 async def _get_json(
@@ -196,10 +242,14 @@ async def _one_listener(
 
 
 async def _collect(room: rtc.Room, result: ListenerResult) -> None:
-    with contextlib.suppress(Exception):
+    try:
         received, lost = _packets(await asyncio.wait_for(room.get_rtc_stats(), 5))
-        result.received += received
-        result.lost += lost
+    except Exception as exc:
+        result.stats_missing += 1
+        result.errors.append(f"statistics: {type(exc).__name__}: {exc}"[:120])
+        return
+    result.received += received
+    result.lost += lost
 
 
 async def run(url: str, listeners: int, duration_s: float, channel: str | None) -> Report:
@@ -247,6 +297,8 @@ def main(url: str, listeners: int, duration_s: float, channel: str | None, as_js
                     "duration_s": report.duration_s,
                     "connected": report.connected,
                     "failed": report.failed,
+                    "without_audio": report.without_audio,
+                    "without_stats": report.without_stats,
                     "loss_pct": round(report.loss_pct, 3),
                     "passed": report.passed,
                 }

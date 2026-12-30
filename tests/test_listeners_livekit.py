@@ -526,6 +526,8 @@ def test_ak33_load_test_command_small(
     assert "Connected:          4 of 4" in result.stdout
     assert "Permanently failed: 0" in result.stdout
     assert "Audio loss:" in result.stdout
+    assert "Without audio:      0" in result.stdout
+    assert "Without statistics: 0" in result.stdout
     summary = json.loads(result.stdout.strip().splitlines()[-1])
     assert summary["passed"] is True and summary["connected"] == 4
     session.proc.send_signal(signal.SIGINT)
