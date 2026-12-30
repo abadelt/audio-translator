@@ -583,6 +583,42 @@ def _loadtest(port: int, listeners: int, duration: int) -> subprocess.CompletedP
     )
 
 
+def test_ak32_slow_connect_ends_with_report_and_exit_1(
+    tmp_path: Path, livekit: LiveKitServer, sessions: Callable[..., SessionProcess]
+) -> None:
+    """Review 6: a connect over the time limit used to be cancelled; LiveKit then ended the
+    process (FFI Panic, exit 143) without a report. Forced here with a 30 ms limit."""
+    port = free_port()
+    config, _ = setup(tmp_path, LONGER, {"enabled": True, "address": "localhost", "port": port})
+    session = sessions(config, livekit.env())
+    session.wait_for_line(r"Listener page:")
+    script = (
+        "import sys\n"
+        "from audio_translator.listeners import loadtest\n"
+        "from audio_translator.__main__ import _exit\n"
+        "loadtest.CONNECT_TIMEOUT_S = 0.03\n"
+        f"_exit(loadtest.main('http://localhost:{port}/', 2, 4.0, None, True))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
+    )
+    out = result.stdout + result.stderr
+    assert result.returncode == 1, out
+    assert "FFI Panic" not in out and "panicked" not in out
+    assert "Slow to connect:    2 (Listener #1, #2)" in result.stdout, out
+    assert "Result: FAILED" in result.stdout
+    assert "connect took longer than 0.03 s" in result.stdout
+    summary = json.loads(result.stdout.strip().splitlines()[-1])
+    assert summary["slow_to_connect"] == [1, 2] and summary["passed"] is False
+    session.proc.send_signal(signal.SIGINT)
+    assert session.wait() == 0
+
+
 @pytest.mark.slow
 def test_ak32_passed_load_test_exits_0_every_time(
     tmp_path: Path, livekit: LiveKitServer, sessions: Callable[..., SessionProcess]

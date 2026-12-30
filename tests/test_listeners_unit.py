@@ -536,6 +536,36 @@ def test_ak32_listeners_without_statistics_fail_and_are_named() -> None:
     assert "Without statistics: 1 (Listener #2)" in report.text()
 
 
+def test_ak32_slow_connects_fail_and_are_named() -> None:
+    report = Report(3, 20, "en", [result(), result(slow_connects=1), result()])
+    assert report.slow_to_connect == [2]
+    assert report.connected == 3 and report.failed == 0
+    assert not report.passed
+    assert "Slow to connect:    1 (Listener #2) (limit 10 s)" in report.text()
+
+
+def test_ak32_slow_connect_is_not_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review 6: the running connect must finish, not be cancelled at the time limit."""
+    from audio_translator.listeners import loadtest
+
+    monkeypatch.setattr(loadtest, "CONNECT_TIMEOUT_S", 0.01)
+    state: dict[str, bool] = {}
+
+    async def slow_connect() -> None:
+        try:
+            await asyncio.sleep(0.1)
+            state["finished"] = True
+        except asyncio.CancelledError:
+            state["cancelled"] = True
+            raise
+
+    listener = ListenerResult()
+    asyncio.run(loadtest._connect(slow_connect(), 0.0, listener))
+    assert state == {"finished": True}
+    assert listener.slow_connects == 1
+    assert any("longer than 0.01 s" in e for e in listener.errors)
+
+
 def test_ak32_statistics_error_is_recorded() -> None:
     from audio_translator.listeners import loadtest
 
