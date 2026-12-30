@@ -29,6 +29,8 @@ DEFAULT_LIVEKIT_URL = "ws://localhost:7880"
 DEV_KEYS = {("devkey", "secret")}
 """The well-known keys of ``livekit-server --dev`` (public, so only for localhost)."""
 LIVEKIT_CHECK_S = 5.0
+PORT_PROBE_S = 0.5
+"""Wait for a connection when probing whether the Listener page port is taken (AK-6)."""
 
 
 class DeliveryError(Exception):
@@ -94,9 +96,37 @@ def http_url(livekit_url: str) -> str:
     return urlunsplit((scheme, parts.netloc, parts.path, "", ""))
 
 
+def _port_in_use_error(port: int) -> DeliveryError:
+    return DeliveryError(
+        f"port {port} for the Listener page is already in use. Stop the program "
+        f"that uses it or set another port with listeners.port."
+    )
+
+
+def _someone_listens(host: str, port: int) -> bool:
+    """True if a program accepts connections on host:port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(PORT_PROBE_S)
+        try:
+            probe.connect((host, port))
+        except OSError:
+            return False
+        return True
+
+
 def bind_port(address: str, port: int) -> socket.socket:
-    """Take the port now and keep it until the web server uses it (AK-6)."""
+    """Take the port now and keep it until the web server uses it (AK-6).
+
+    SO_REUSEADDR lets a new Session start right after the last one ended (TIME_WAIT). On
+    macOS/BSD it also lets 0.0.0.0 and 127.0.0.1 share a port with another program, so the
+    port is first probed: if anything accepts connections on it, it is in use.
+    """
     host = "127.0.0.1" if is_loopback(address) else "0.0.0.0"
+    probes = ["127.0.0.1"]
+    if not is_loopback(address) and ":" not in address:
+        probes.append(address)
+    if any(_someone_listens(probe, port) for probe in probes):
+        raise _port_in_use_error(port)
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
@@ -105,10 +135,7 @@ def bind_port(address: str, port: int) -> socket.socket:
     except OSError as exc:
         sock.close()
         if exc.errno == errno.EADDRINUSE:
-            raise DeliveryError(
-                f"port {port} for the Listener page is already in use. Stop the program "
-                f"that uses it or set another port with listeners.port."
-            ) from None
+            raise _port_in_use_error(port) from None
         raise DeliveryError(f"cannot open port {port} for the Listener page: {exc}") from None
     sock.setblocking(False)
     return sock
