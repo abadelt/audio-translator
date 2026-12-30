@@ -15,7 +15,8 @@ export const messages = {
   de: {
     chooseLanguage: 'Sprache wählen',
     loading: 'Lade …',
-    noSession: 'Gerade läuft keine Session.',
+    noSession: 'Die Session hat noch nicht begonnen.',
+    noSessionLine: 'Die Seite aktualisiert sich von selbst, sobald es losgeht.',
     loadFailed: 'Die Session ist gerade nicht erreichbar.',
     retry: 'Erneut versuchen',
     unsupported:
@@ -29,6 +30,7 @@ export const messages = {
     live: 'Live',
     original: 'Originalton',
     originalLine: 'Die Übersetzung ist unterbrochen. Es läuft der Originalton.',
+    sameLanguageLine: 'Der Speaker spricht gerade diese Sprache. Du hörst den Originalton.',
     lost: 'Verbindung verloren',
     lostLine: 'Neuer Versuch läuft automatisch.',
     ended: 'Die Session ist beendet',
@@ -38,7 +40,8 @@ export const messages = {
   en: {
     chooseLanguage: 'Choose your language',
     loading: 'Loading…',
-    noSession: 'No Session is running right now.',
+    noSession: "The Session hasn't started yet.",
+    noSessionLine: 'This page updates by itself as soon as it starts.',
     loadFailed: 'The Session cannot be reached right now.',
     retry: 'Try again',
     unsupported:
@@ -52,6 +55,7 @@ export const messages = {
     live: 'Live',
     original: 'Original audio',
     originalLine: 'The translation is interrupted. You are hearing the original audio.',
+    sameLanguageLine: 'The Speaker is speaking this language right now. You are hearing the original audio.',
     lost: 'Connection lost',
     lostLine: 'Trying again automatically.',
     ended: 'The Session has ended',
