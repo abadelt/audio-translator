@@ -26,6 +26,7 @@ from audio_translator.config import (
 )
 from audio_translator.engines.registry import supports_simulated_clock
 from audio_translator.errors import ConfigError
+from audio_translator.replay.cloud import estimate_eur
 from audio_translator.replay.generator import ensure_generated, load_settings
 from audio_translator.session import build_session_parts
 
@@ -102,6 +103,8 @@ class RunConfig(_Model):
     comet: bool = False
     runs_dir: Path | None = None
     generated_dir: Path | None = None
+    monthly_cap_eur: float = Field(default=50.0, gt=0)
+    """Replay runs with cloud engines: spending limit per month on this machine (AK-33)."""
 
 
 @dataclass
@@ -143,6 +146,8 @@ class PreparedRun:
     baseline: dict[str, Any] | None
     comet_needed: bool
     warnings: list[str] = field(default_factory=list)
+    cost_estimate: dict[str, Any] | None = None
+    """Estimated costs of the cloud engines (PROJ-6, AK-32); None without cloud engines."""
 
     @property
     def audio_total_s(self) -> float:
@@ -562,6 +567,7 @@ def prepare_run(
         baseline=baseline_data,
         comet_needed=cfg.comet and any(r.translation_ref for r in recordings),
         warnings=warnings,
+        cost_estimate=estimate_eur(engine, sum(r.duration_s for r in recordings)),
     )
 
 

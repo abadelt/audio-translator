@@ -36,3 +36,30 @@ class StageError(Exception):
 
 class InputLostError(Exception):
     """The audio input disappeared during the Session (e.g. device unplugged)."""
+
+
+class SkipSegment(Exception):
+    """Nothing to translate in this Segment (e.g. only filler words, PROJ-6 EC-4)."""
+
+
+class ServiceProblem(Exception):
+    """A service of an engine is not ready (start check, PROJ-6 AK-15 to AK-17).
+
+    ``kind``: ``setup`` (a wrong setup does not fix itself: no start) or ``unreachable``
+    (no connection: "Try again" or "Start with original audio").
+    """
+
+    def __init__(self, service: str, cause: str, remedy: str, kind: str) -> None:
+        self.service = service
+        self.cause = cause
+        self.remedy = remedy
+        self.kind = kind
+        super().__init__(f"{service}: {cause}")
+
+    def as_dict(self) -> dict[str, str]:
+        return {
+            "service": self.service,
+            "cause": self.cause,
+            "remedy": self.remedy,
+            "kind": self.kind,
+        }

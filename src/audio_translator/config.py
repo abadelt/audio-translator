@@ -161,6 +161,14 @@ class ListenersSection(_Model):
     wifi: WifiSection | None = None
 
 
+class BudgetSection(_Model):
+    """Budget cap of a Session with cloud engines (PROJ-6, AK-27)."""
+
+    cap_eur: float = Field(default=10.0, gt=0)
+    """Estimated costs at which the Language Channel goes into Passthrough; also the amount
+    of every "Continue for another €…"."""
+
+
 class SessionConfig(_Model):
     session: SessionSection
     input: InputSection
@@ -171,6 +179,7 @@ class SessionConfig(_Model):
     output: OutputSection = Field(default_factory=OutputSection)
     records: RecordsSection = Field(default_factory=RecordsSection)
     listeners: ListenersSection = Field(default_factory=ListenersSection)
+    budget: BudgetSection = Field(default_factory=BudgetSection)
 
 
 class LoadedConfig:

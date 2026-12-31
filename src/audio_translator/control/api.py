@@ -63,6 +63,16 @@ class OriginalRequest(BaseModel):
     on: bool
 
 
+class StartRequest(BaseModel):
+    original: bool = False
+    """ "Start with original audio" after the start check found no connection (PROJ-6)."""
+
+
+class BudgetRequest(BaseModel):
+    cap_eur: float | None = Field(default=None, ge=0, le=1_000_000)
+    """The cap the Operator saw: a second click for the same cap is ignored (EC-10)."""
+
+
 def _same_origin(request: Request) -> bool:
     origin = request.headers.get("origin")
     if origin is None:
@@ -183,9 +193,16 @@ def operator_router(controller: Controller, access: OperatorAccess) -> APIRouter
         return run(controller.set_language, body.language)
 
     @api.post("/start", dependencies=write)
-    async def start() -> dict[str, Any]:
-        await controller.start()
+    async def start(body: StartRequest | None = None) -> dict[str, Any]:
+        try:
+            await controller.start(original=bool(body and body.original))
+        except ControlError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
         return controller.snapshot()
+
+    @api.post("/budget", dependencies=write)
+    async def budget(body: BudgetRequest) -> dict[str, Any]:
+        return run(controller.extend_budget, body.cap_eur)
 
     @api.post("/stop", dependencies=write)
     async def stop() -> dict[str, Any]:

@@ -19,6 +19,7 @@ from audio_translator.config import (
     parse_config,
 )
 from audio_translator.control.settings import AppSettings
+from audio_translator.engines.registry import is_cloud
 from audio_translator.errors import ConfigError
 
 SUFFIXES = (".yaml", ".yml")
@@ -38,6 +39,9 @@ class ConfigEntry:
     device: str | None = None
     """The device named in the config (``input.type: device``)."""
     delivery: bool = False
+    cloud: bool = False
+    """Audio and text go to a cloud service (PROJ-6, AK-13)."""
+    budget_eur: float | None = None
     issues: list[tuple[str, str]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     loaded: LoadedConfig | None = None
@@ -54,6 +58,8 @@ class ConfigEntry:
             "target_language": self.target_language,
             "input": {"kind": self.input_kind, "label": self.input_label, "device": self.device},
             "delivery": self.delivery,
+            "cloud": self.cloud,
+            "budget_eur": self.budget_eur,
             "valid": self.valid,
             "issues": [{"field": f, "reason": r} for f, r in self.issues],
             "notes": list(self.notes),
@@ -112,6 +118,12 @@ def read_entry(path: Path, settings: AppSettings, folder: Path) -> ConfigEntry |
     entry.loaded = loaded
     _input(entry, loaded)
     entry.delivery = loaded.config.listeners.enabled
+    engines = loaded.config.engines
+    entry.cloud = any(
+        is_cloud(stage, getattr(engines, stage).engine)
+        for stage in ("recognition", "translation", "synthesis")
+    )
+    entry.budget_eur = loaded.config.budget.cap_eur if entry.cloud else None
     _deviations(entry, loaded, settings)
     return entry
 

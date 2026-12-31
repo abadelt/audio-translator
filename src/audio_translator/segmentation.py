@@ -33,6 +33,9 @@ class Segmenter:
     boundary (AK-9); pieces shorter than ``min_s`` are merged with the following one (AK-10).
     """
 
+    WAIT_FOR_RECOGNITION_S = 1.0
+    """At a pause, wait at most this much longer for words the recognition still owes."""
+
     def __init__(self, pause_s: float, max_s: float, min_s: float) -> None:
         self.pause_s = pause_s
         self.max_s = max_s
@@ -56,9 +59,19 @@ class Segmenter:
         return cut
 
     def on_frame(
-        self, frame_end_s: float, speech: SpeechSpan | None, words: list[RecognizedWord]
+        self,
+        frame_end_s: float,
+        speech: SpeechSpan | None,
+        words: list[RecognizedWord],
+        recognized_until_s: float | None = None,
     ) -> list[Cut]:
-        """Process one input frame: its VAD result and the words that became final."""
+        """Process one input frame: its VAD result and the words that became final.
+
+        ``recognized_until_s``: the recognition has delivered every word up to here (PROJ-6).
+        A pause cut waits until it covers the speech before the pause, at most
+        ``WAIT_FOR_RECOGNITION_S``, so a sentence whose last words are still on their way is
+        not cut in two. None (all fake engines): words are never late.
+        """
         cuts: list[Cut] = []
         for word in words:
             self._words.append(word)
@@ -72,7 +85,13 @@ class Segmenter:
         if self._words:
             silence_since = max(self._last_speech_end, self._words[-1].end_s)
             silence_until = speech.start_s if speech is not None else frame_end_s
-            if silence_until - silence_since >= self.pause_s - 1e-9:
+            silence = silence_until - silence_since
+            waiting = (
+                recognized_until_s is not None
+                and recognized_until_s < self._last_speech_end - 1e-6
+                and silence < self.pause_s + self.WAIT_FOR_RECOGNITION_S
+            )
+            if silence >= self.pause_s - 1e-9 and not waiting:
                 cut = self._try_cut("pause")
                 if cut is not None:
                     cuts.append(cut)
