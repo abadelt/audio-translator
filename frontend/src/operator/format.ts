@@ -82,7 +82,8 @@ export function euro(value: number | null | undefined): string {
 
 /** Amount of "Continue for another €10": the cap from the config, without needless zeros. */
 export function euroStep(value: number): string {
-  return Number.isInteger(value) ? `€${value}` : `€${value.toFixed(2)}`
+  if (Number.isInteger(value)) return `€${value}`
+  return Math.abs(value) < 1 ? euro(value) : `€${value.toFixed(2)}`
 }
 
 /** Text of the cost state (AK-28, AK-29): never only a color. */

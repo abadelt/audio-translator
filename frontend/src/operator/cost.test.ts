@@ -12,6 +12,7 @@ describe('Cost display (PROJ-6)', () => {
   it('names the amount of the extension like the config', () => {
     expect(euroStep(10)).toBe('€10')
     expect(euroStep(2.5)).toBe('€2.50')
+    expect(euroStep(0.002)).toBe('€0.0020')
   })
 
   it('names warning and cap in words (AK-28, AK-29)', () => {
