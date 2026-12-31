@@ -180,7 +180,7 @@ YAML
 if [ -z "${MISTRAL_API_KEY:-}" ]; then
   SIM_PORT="${MISTRAL_SIM_PORT:-8790}"
   uv run --frozen audio-translator mistral-sim --port "$SIM_PORT" --control-port "$((SIM_PORT + 1))" \
-    --script "de=$TALK/script.yaml" --wordlist "$ROOT/replay/long-talk/wordlist-de-en.yaml" \
+    --track "de=$TALK/audio.wav,$TALK/script.yaml" --wordlist "$ROOT/replay/long-talk/wordlist-de-en.yaml" \
     >"$DIR/mistral-sim.log" 2>&1 &
   SIM_PID=$!
   for _ in $(seq 1 100); do
