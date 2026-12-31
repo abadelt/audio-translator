@@ -160,3 +160,32 @@ bestehenden Python-App. Keine Datenbank: alles in Config, Records und einer JSON
   (2026-12-31)
 - **Monatsgrenze nur für Replay-Läufe** | **Alternative:** auch für Sessions | **Abwägung:** die
   Spec verlangt sie nur für Replay; Sessions haben ihre eigene Grenze (2026-12-31)
+
+## Umsetzung (2026-12-31)
+
+Was beim Bauen dazukam oder anders wurde als oben geplant:
+
+- **Zeiten der Segmente ohne Wortzeiten (AK-7):** Die Erkennung legt die Wörter eines
+  Textstücks auf die Sprache, die Silero VAD lokal gesehen hat (`SpeechTimeline`). Bei einer
+  erkannten Pause schickt sie `flush_now`; was danach kommt, endet spätestens dort. Der
+  Schnitt an einer Pause wartet höchstens 1 s, bis die Erkennung so weit ist. Gegen den
+  simulierten Dienst liegen Beginn und Ende auf etwa 0,15 s am Gesprochenen.
+- **Neuaufbau der Live-Verbindung (AK-23):** Nach einem Abbruch schickt die Erkennung den Ton
+  ab dem letzten fertigen Wort noch einmal (höchstens 5 s) und lässt ein doppelt erkanntes
+  erstes Wort weg. So gehen keine Wörter verloren und keine werden doppelt übersetzt.
+- **Füllwörter (EC-4):** Ein Segment nur aus „äh", „ähm" usw. wird ohne Anfrage übergangen
+  und in den Records als `skipped` geführt; es zählt weder als Fehler noch als Erfolg für die
+  Rückkehr aus Passthrough.
+- **Budget:** Die Grenze greift über einen Passthrough-Grund ohne automatische Rückkehr
+  („Budget cap reached"). Die Verlängerung nimmt die Grenze mit, die der Operator gesehen
+  hat, damit ein Doppelklick oder eine zweite Ansicht sie nur einmal erhöht (EC-10).
+- **Startprüfung:** je Dienst eine kleine Anfrage (Übersetzung: 1 Token, Sprachsynthese:
+  „OK", Erkennung: Verbindung öffnen); diese Kosten zählen mit (AK-26).
+- **Simulierter Dienst** (`audio-translator mistral-sim`): findet bekannte Aufnahmen am Ton
+  selbst, damit Neuaufbau und neue Sessions die richtigen Wörter bekommen. Fehler und
+  „offline" über einen eigenen Steuer-Port (`docs/mistral.md`).
+- **Dev-Umgebung:** `scripts/dev.sh` startet ohne `MISTRAL_API_KEY` den simulierten Dienst und
+  legt Mistral-Configs an, darunter eine mit sehr kleiner Grenze.
+- **Exit-Codes:** `session` endet mit 5 (Einrichtung) oder 6 (nicht erreichbar),
+  `replay run` mit 5, wenn die Kosten nicht bestätigt sind oder die Monatsgrenze überschritten
+  würde.

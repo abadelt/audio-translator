@@ -1,0 +1,13 @@
+# Like mistral-fleurs.yaml, segmentation at most 3 s. Short real test set: 50 German FLEURS sentences with English references (PROJ-6, AK-35).
+# Prepare once (downloads into data/datasets/, never checked in):
+#   uv run audio-translator replay prepare fleurs
+#   MISTRAL_API_KEY=... uv run audio-translator replay run replay/mistral-fleurs.yaml
+# The same with at most 4 s and 3 s per Segment (AK-43): mistral-fleurs-4s.yaml, -3s.yaml.
+name: mistral-fleurs-3s
+
+testset: ../data/datasets/fleurs-de-en/testset.yaml
+
+engine_config: engines-mistral-3s.yaml
+
+# Lag target (median <= 3 s, p95 <= 5 s) is shown, not a limit (AK-44).
+monthly_cap_eur: 50

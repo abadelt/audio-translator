@@ -1,0 +1,12 @@
+# Long real test set: the talk "Euclid – das neue Weltraumteleskop" (37C3), about 40 minutes
+# German, with the English interpreter track for listening (PROJ-6, AK-36, AK-42).
+# Prepare once (downloads into data/datasets/, never checked in; needs ffmpeg):
+#   uv run audio-translator replay prepare euclid
+#   MISTRAL_API_KEY=... uv run audio-translator replay run replay/mistral-euclid.yaml
+name: mistral-euclid
+
+testset: ../data/datasets/euclid-37c3/testset.yaml
+
+engine_config: engines-mistral.yaml
+
+monthly_cap_eur: 50

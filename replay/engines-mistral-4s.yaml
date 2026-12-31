@@ -1,0 +1,29 @@
+# Engine config for replay runs with the Mistral engines (PROJ-6), segmentation: at most 4 s.
+# Needs MISTRAL_API_KEY (or the simulated service, docs/mistral.md); runs in real time and
+# costs money: the run shows the estimate first and asks (or --yes).
+# AK-43: engines-mistral.yaml (5 s), engines-mistral-4s.yaml, engines-mistral-3s.yaml compare
+# three segmentations on the same material. Paths are relative to this file.
+session:
+  seed: 42
+
+segmentation:
+  pause_ms: 400
+  max_segment_s: 4.0
+  min_segment_s: 0.5
+
+timeouts:
+  stage_timeout_s: 4.0
+  channel_timeout_s: 6.0
+
+budget:
+  cap_eur: 10
+
+engines:
+  vad:
+    engine: silero
+  recognition:
+    engine: mistral
+  translation:
+    engine: mistral
+  synthesis:
+    engine: mistral

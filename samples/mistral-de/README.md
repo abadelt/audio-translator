@@ -4,6 +4,7 @@
 |---|---|
 | `mistral-de/speech-de.wav` | three German sentences, synthetic voice (Mistral "Jonas"), 16 kHz mono, 12.3 s; the same audio as `tests/fixtures/mistral/speech-de.wav` |
 | `mistral-de/script.yaml` | its words with times (evenly shared out per sentence) |
+| `mistral-de/reference-transcript.txt`, `reference-en.txt` | the three sentences and their English reference (for replay runs) |
 | `mistral-en/speech-en.wav` | "Good morning, and welcome." twice, synthetic voice (Mistral "Sky"), 6.4 s, made from `tests/fixtures/mistral/speech-stream.json` |
 | `mistral-en/script.yaml` | its words with times |
 
