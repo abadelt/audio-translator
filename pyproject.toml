@@ -66,6 +66,10 @@ extend-exclude = ["frontend"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "SIM", "RUF"]
 
+[tool.ruff.lint.per-file-ignores]
+# tests may block briefly in async code (small files, simple waiting loops)
+"tests/*" = ["ASYNC109", "ASYNC230", "ASYNC240"]
+
 [tool.mypy]
 strict = true
 python_version = "3.12"

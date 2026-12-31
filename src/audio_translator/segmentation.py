@@ -47,7 +47,7 @@ class Segmenter:
     def _try_cut(self, reason: CutReason) -> Cut | None:
         if not self._words:
             return None
-        if reason != "end_of_input":
+        if reason not in ("end_of_input", "language_switch"):
             duration = self._words[-1].end_s - self._words[0].start_s
             if duration < self.min_s:
                 return None  # too short: merge with what follows
@@ -79,6 +79,11 @@ class Segmenter:
         if speech is not None:
             self._last_speech_end = max(self._last_speech_end, speech.end_s)
         return cuts
+
+    def flush(self) -> list[Cut]:
+        """Close the started Segment now: the Source Language was switched (PROJ-5, AK-31)."""
+        cut = self._try_cut("language_switch")
+        return [cut] if cut is not None else []
 
     def finish(self, words: list[RecognizedWord]) -> list[Cut]:
         """End of input: take the last words and close the started Segment (EC-2)."""

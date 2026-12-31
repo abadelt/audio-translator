@@ -299,6 +299,8 @@ async def run(url: str, listeners: int, duration_s: float, channel: str | None) 
             info = await _get_json(http, "GET", urljoin(base, "api/session"))
         except aiohttp.ClientError as exc:
             raise LoadTestError(f"the Listener page at {base} is not reachable: {exc}") from None
+        if info.get("state", "running") != "running":
+            raise LoadTestError("no Session is running (start one in the Operator view)")
         ids = [c["id"] for c in info.get("channels", [])]
         if not ids:
             raise LoadTestError("the Session has no Language Channel")

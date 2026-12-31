@@ -214,7 +214,8 @@ export class ListenerConnection {
       this.end()
       return
     }
-    this.update({ passthrough: attributes[`channel.${this.channel}`] === 'passthrough' })
+    const mode = attributes[`channel.${this.channel}`]
+    this.update({ passthrough: mode === 'passthrough', sameLanguage: mode === 'original' })
   }
 
   private attach(track: RemoteTrack): void {

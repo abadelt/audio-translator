@@ -48,4 +48,9 @@ keine (the factory only offers `nextjs` and `supabase`; the conventions are belo
 | `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | LiveKit API credentials (must match the LiveKit server config) |
 | `AT_CONFIG` | Path to the Session/engine config (YAML) |
 | `AT_DATA_DIR` | Folder for transcripts and translations |
+| `AT_CONFIG_DIR` | Folder of the Session configs the Operator chooses from (PROJ-5, default `config/`) |
+| `AT_ADDRESS`, `PORT`, `HOST` | Address of the Listener page / QR code, port and bind address of the web app (PROJ-5) |
+| `AT_WIFI_SSID` / `AT_WIFI_PASSWORD` / `AT_WIFI_SECURITY` | Guest Wi-Fi on the QR page (PROJ-5) |
+| `AT_OPERATOR_REMOTE` | `1`: Operator view also from other devices (PROJ-5, default off) |
+| `AT_SIMULATED_DEVICES` | YAML file with simulated recording devices for tests (PROJ-5) |
 | Cloud engine keys (e.g. `MISTRAL_API_KEY`) | Named in the feature that adds each engine (PROJ-6) |

@@ -83,6 +83,12 @@ class SessionClock:
             return 0.0
         return asyncio.get_running_loop().time() - self._t0
 
+    def at(self, loop_time: float) -> float:
+        """Session time of an event-loop timestamp (e.g. taken in an audio callback thread)."""
+        if self._t0 is None:
+            return 0.0
+        return loop_time - self._t0
+
     async def sleep_until(self, session_time: float) -> None:
         delay = session_time - self.now()
         await asyncio.sleep(max(delay, 0.0))

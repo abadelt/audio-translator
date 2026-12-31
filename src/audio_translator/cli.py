@@ -206,20 +206,19 @@ async def _run_with_listeners(
     return _print_outcome(outcome)
 
 
-def serve() -> None:
-    import uvicorn
+def serve() -> int:
+    """The web app with the Operator view (PROJ-5)."""
+    from audio_translator.control.server import serve as serve_app
 
-    uvicorn.run(
-        "audio_translator.app:app",
-        host=os.environ.get("HOST", "0.0.0.0"),
-        port=int(os.environ.get("PORT", "8000")),
-    )
+    return serve_app()
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="audio-translator")
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("serve", help="run the web application (default)")
+    sub.add_parser(
+        "serve", help="run the web app: Listener page, QR page and Operator view (default)"
+    )
     session = sub.add_parser("session", help="run one Session from a Session config")
     session.add_argument(
         "--config",
@@ -316,5 +315,4 @@ def main(argv: list[str] | None = None) -> int:
         from audio_translator.listeners import loadtest
 
         return loadtest.main(args.url, args.listeners, args.duration, args.channel, args.json)
-    serve()
-    return EXIT_OK
+    return serve()

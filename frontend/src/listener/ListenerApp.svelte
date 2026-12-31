@@ -1,34 +1,62 @@
 <script lang="ts">
   import { isBrowserSupported } from 'livekit-client'
-  import { onMount } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
   import { fetchSession, NoSessionError, type Channel, type SessionInfo } from '../lib/api'
   import { APP_NAME } from '../lib/appInfo'
   import { messages, pickLanguage } from '../lib/i18n'
+  import { follow, POLL_MS, type View } from './follow'
   import ListeningView from './ListeningView.svelte'
 
   const lang = pickLanguage(navigator.languages ?? [navigator.language])
   const t = messages[lang]
   document.documentElement.lang = lang
 
-  type View =
-    | { kind: 'loading' }
-    | { kind: 'unsupported' }
-    | { kind: 'no-session' }
-    | { kind: 'failed' }
-    | { kind: 'list'; session: SessionInfo }
-    | { kind: 'listening'; session: SessionInfo; channel: Channel }
-    | { kind: 'ended' }
-
   let view: View = $state({ kind: 'loading' })
+  /** The channel the Listener chose last: a new Session opens it again (AK-46). */
+  let chosen: string | null = null
+  /** While the Listener listens, LiveKit tells the page about the end; no asking needed. */
+  let listening = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let busy = false
+
+  async function check() {
+    if (busy) return
+    busy = true
+    try {
+      let info: SessionInfo | null
+      try {
+        info = await fetchSession()
+      } catch (error) {
+        if (!(error instanceof NoSessionError)) {
+          if (view.kind === 'loading') view = { kind: 'failed' }
+          return
+        }
+        info = null
+      }
+      const next = follow(view.kind === 'failed' ? { kind: 'loading' } : view, chosen, info)
+      if (next !== view) view = next
+    } finally {
+      busy = false
+    }
+  }
+
+  function schedule() {
+    if (timer !== null) clearTimeout(timer)
+    timer = setTimeout(async () => {
+      timer = null
+      if (!listening && document.visibilityState !== 'hidden') await check()
+      schedule()
+    }, POLL_MS)
+  }
+
+  /** Back from the lock screen or another app: show the current state at once (AK-47). */
+  function onVisible() {
+    if (document.visibilityState === 'visible') void check()
+  }
 
   async function load() {
     view = { kind: 'loading' }
-    try {
-      const session = await fetchSession()
-      view = { kind: 'list', session }
-    } catch (error) {
-      view = error instanceof NoSessionError ? { kind: 'no-session' } : { kind: 'failed' }
-    }
+    await check()
   }
 
   onMount(() => {
@@ -36,10 +64,20 @@
       view = { kind: 'unsupported' }
       return
     }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('pageshow', onVisible)
     void load()
+    schedule()
+  })
+
+  onDestroy(() => {
+    if (timer !== null) clearTimeout(timer)
+    document.removeEventListener('visibilitychange', onVisible)
+    window.removeEventListener('pageshow', onVisible)
   })
 
   function choose(session: SessionInfo, channel: Channel) {
+    chosen = channel.id
     view = { kind: 'listening', session, channel }
   }
 </script>
@@ -52,7 +90,10 @@
   {:else if view.kind === 'unsupported'}
     <p class="notice" role="alert">{t.unsupported}</p>
   {:else if view.kind === 'no-session'}
-    <p class="notice">{t.noSession}</p>
+    <section class="waiting" role="status" aria-live="polite">
+      <h2>{t.noSession}</h2>
+      <p>{t.noSessionLine}</p>
+    </section>
   {:else if view.kind === 'failed'}
     <p class="notice" role="alert">{t.loadFailed}</p>
     <button class="secondary" type="button" onclick={load}>{t.retry}</button>
@@ -71,13 +112,19 @@
     </ul>
   {:else if view.kind === 'listening'}
     {@const session = view.session}
-    <ListeningView
-      channel={view.channel}
-      canChange={session.channels.length > 1}
-      {t}
-      onChange={() => (view = { kind: 'list', session })}
-      onEnded={() => (view = { kind: 'ended' })}
-    />
+    {#key session.session_id}
+      <ListeningView
+        channel={view.channel}
+        canChange={session.channels.length > 1}
+        {t}
+        onChange={() => (view = { kind: 'list', session })}
+        onEnded={() => {
+          listening = false
+          view = { kind: 'ended' }
+        }}
+        onListening={(on) => (listening = on)}
+      />
+    {/key}
   {:else if view.kind === 'ended'}
     <section class="ended" role="status" aria-live="polite">
       <h2>{t.ended}</h2>

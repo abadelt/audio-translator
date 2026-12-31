@@ -24,6 +24,11 @@ describe('deriveStatus', () => {
     expect(deriveStatus({ ...receiving, passthrough: true })).toBe('original')
   })
 
+  it('shows the original without a warning while the Speaker speaks the Target Language (PROJ-5 AK-33)', () => {
+    expect(deriveStatus({ ...receiving, sameLanguage: true })).toBe('same-language')
+    expect(deriveStatus({ ...receiving, sameLanguage: true, playing: false })).toBe('connecting')
+  })
+
   it('stays Live in pauses as long as packets arrive (AK-23)', () => {
     expect(deriveStatus({ ...receiving })).toBe('live')
   })

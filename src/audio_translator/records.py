@@ -110,6 +110,10 @@ class SessionRecords:
         self.failed = 0
         self.passthrough = 0
         self.periods: list[PassthroughPeriod] = []
+        self.switches: list[dict[str, Any]] = []
+        """Source Language switches by the Operator (PROJ-5, AK-34)."""
+        self.original: list[dict[str, float | None]] = []
+        """Original audio because the Speaker speaks the Target Language (not Passthrough)."""
         self._held: list[str] = []
         """Translation lines of the open Passthrough period (written after its marker)."""
         self.write_info()
@@ -216,9 +220,33 @@ class SessionRecords:
         self._held.clear()
         self.write_info()
 
+    def source_switch(self, at_s: float, language: str, original: bool) -> None:
+        """A Source Language switch: marker line and an entry in session.json (AK-34)."""
+        what = "original audio" if original else "translation"
+        self._write_line(self._translation, f"[Source Language {language} at {at_s:.1f} s: {what}]")
+        self.switches.append({"at_s": round(at_s, 3), "language": language})
+        self.write_info()
+
+    def start_original(self, at_s: float) -> None:
+        self.original.append({"start_s": round(at_s, 3), "end_s": None, "duration_s": None})
+        self.write_info()
+
+    def end_original(self, end_s: float) -> None:
+        if self.original and self.original[-1]["end_s"] is None:
+            entry = self.original[-1]
+            start = entry["start_s"] or 0.0
+            entry["end_s"] = round(max(end_s, start), 3)
+            entry["duration_s"] = round(max(end_s - start, 0.0), 3)
+            self.write_info()
+
     def _passthrough_info(self) -> dict[str, Any]:
         closed = [p for p in self.periods if p.end_s is not None]
+        extra: dict[str, Any] = {}
+        if self.switches:
+            extra["source_language_switches"] = list(self.switches)
+            extra["original_audio"] = {self.channel: list(self.original)}
         return {
+            **extra,
             "passthrough": self.passthrough,
             "passthrough_periods": {self.channel: [p.as_record() for p in self.periods]},
             "passthrough_summary": {

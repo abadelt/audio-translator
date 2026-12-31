@@ -1,10 +1,15 @@
-"""HTTP API of the Listener page and the QR page (served while the Session runs)."""
+"""HTTP API of the Listener page and the QR page.
+
+The ``session`` command serves them while its Session runs (PROJ-4); the web app serves them
+all the time and tells the pages whether a Session is waiting, running or ended (PROJ-5).
+"""
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Literal, Protocol
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
@@ -32,6 +37,38 @@ class ListenerInfo:
     make_token: Callable[[str], str]
 
 
+ListenerState = Literal["waiting", "running", "ended"]
+
+
+@dataclass
+class QrTarget:
+    listener_url: str
+    wifi: WifiSection | None
+
+
+class ListenerPages(Protocol):
+    """Where the pages get the current Session from (the web app, PROJ-5)."""
+
+    def listener_state(self) -> tuple[ListenerState, ListenerInfo | None]: ...
+
+    def qr_target(self) -> QrTarget | None: ...
+
+
+class _OneSession:
+    """The ``session`` command: one Session, or none at all (404 as in PROJ-4)."""
+
+    def __init__(self, info: ListenerInfo | None) -> None:
+        self.info = info
+
+    def listener_state(self) -> tuple[ListenerState, ListenerInfo | None]:
+        return ("running" if self.info else "waiting"), self.info
+
+    def qr_target(self) -> QrTarget | None:
+        if self.info is None:
+            return None
+        return QrTarget(self.info.listener_url, self.info.wifi)
+
+
 class Channel(BaseModel):
     id: str
     name: str
@@ -42,6 +79,7 @@ class SessionInfo(BaseModel):
     state: str
     channels: list[Channel]
     livekit_url: str
+    session_id: str | None = None
 
 
 class TokenRequest(BaseModel):
@@ -68,22 +106,39 @@ def channel_info(code: str) -> Channel:
     return Channel(id=code, name=LANGUAGE_NAMES.get(code, code.upper()), code=code.upper())
 
 
-def router(info: ListenerInfo | None) -> APIRouter:
+def router(source: ListenerInfo | ListenerPages | None) -> APIRouter:
     api = APIRouter(prefix="/api")
+    always = source is not None and not isinstance(source, ListenerInfo)
+    """The web app answers /api/session also without a running Session (PROJ-5, AK-44)."""
+    pages: ListenerPages = (
+        _OneSession(source) if source is None or isinstance(source, ListenerInfo) else source
+    )
 
     def need() -> ListenerInfo:
+        _state, info = pages.listener_state()
         if info is None:
             raise HTTPException(404, "no Session is running", headers=NO_STORE)
         return info
 
+    def need_qr() -> QrTarget:
+        target = pages.qr_target()
+        if target is None:
+            raise HTTPException(404, "no Session is running", headers=NO_STORE)
+        return target
+
     @api.get("/session")
     async def session(response: Response) -> SessionInfo:
-        current = need()
+        state, current = pages.listener_state()
+        if current is None and not always:
+            raise HTTPException(404, "no Session is running", headers=NO_STORE)
         response.headers.update(NO_STORE)
+        if current is None or state != "running":
+            return SessionInfo(state=state, channels=[], livekit_url="")
         return SessionInfo(
             state="running",
             channels=[channel_info(c) for c in current.channels],
             livekit_url=current.livekit_url,
+            session_id=current.session_id,
         )
 
     @api.post("/token")
@@ -100,7 +155,7 @@ def router(info: ListenerInfo | None) -> APIRouter:
 
     @api.get("/qr")
     async def qr_info(response: Response) -> QrInfo:
-        current = need()
+        current = need_qr()
         response.headers.update(NO_STORE)
         wifi = current.wifi
         return QrInfo(
@@ -112,15 +167,15 @@ def router(info: ListenerInfo | None) -> APIRouter:
 
     @api.get("/qr/listener.svg")
     async def listener_qr() -> Response:
-        current = need()
+        current = need_qr()
         body = qr.svg(current.listener_url, f"QR code: {current.listener_url}")
         return Response(body, media_type="image/svg+xml", headers=NO_STORE)
 
     @api.get("/qr/wifi.svg")
     async def wifi_qr() -> Response:
-        current = need()
+        current = need_qr()
         if current.wifi is None:
-            raise HTTPException(404, "no Wi-Fi in the Session config", headers=NO_STORE)
+            raise HTTPException(404, "no Wi-Fi configured", headers=NO_STORE)
         body = qr.svg(qr.wifi_payload(current.wifi), f"Wi-Fi QR code: {current.wifi.ssid}")
         return Response(body, media_type="image/svg+xml", headers=NO_STORE)
 

@@ -1,5 +1,6 @@
 /** Status of the listening screen, derived from what the page observes (AK-17 to AK-30). */
-export type Status = 'idle' | 'connecting' | 'live' | 'original' | 'lost' | 'ended'
+/** `same-language`: the Speaker speaks the Target Language, the original plays (PROJ-5, AK-33). */
+export type Status = 'idle' | 'connecting' | 'live' | 'original' | 'same-language' | 'lost' | 'ended'
 
 export interface Snapshot {
   /** The Listener tapped "Start listening" and has not stopped. */
@@ -16,6 +17,8 @@ export interface Snapshot {
   playing: boolean
   /** The Language Channel is in Passthrough. */
   passthrough: boolean
+  /** The Speaker speaks the Target Language: the original at normal volume, no failure. */
+  sameLanguage: boolean
   /** The connection broke or a connection attempt failed since the last start. */
   failed: boolean
 }
@@ -27,6 +30,7 @@ export function deriveStatus(s: Snapshot): Status {
   if (!receiving) return s.failed ? 'lost' : 'connecting'
   // never "Live" while the playback is paused (AK-26)
   if (!s.playing) return 'connecting'
+  if (s.sameLanguage) return 'same-language'
   return s.passthrough ? 'original' : 'live'
 }
 
@@ -38,5 +42,6 @@ export const initialSnapshot: Snapshot = {
   flowing: false,
   playing: false,
   passthrough: false,
+  sameLanguage: false,
   failed: false,
 }

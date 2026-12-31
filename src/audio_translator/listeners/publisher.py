@@ -148,6 +148,26 @@ class Publisher:
         self._drained = asyncio.Event()
         self._tasks: list[asyncio.Task[None]] = []
 
+    @property
+    def url(self) -> str:
+        return self._url
+
+    @property
+    def api_key(self) -> str:
+        return self._key
+
+    @property
+    def api_secret(self) -> str:
+        return self._secret
+
+    @property
+    def identity(self) -> str:
+        return PUBLISHER_IDENTITY
+
+    @property
+    def connected(self) -> bool:
+        return self._connected
+
     # --- tokens -----------------------------------------------------------------------
 
     def _token(self) -> str:
@@ -327,6 +347,10 @@ class Publisher:
     def set_channel_state(self, channel: str, passthrough: bool) -> None:
         """Live or Passthrough of a Language Channel, shown on the Listener page (AK-24)."""
         self._set_attribute(f"channel.{channel}", "passthrough" if passthrough else "live")
+
+    def set_channel_mode(self, channel: str, mode: str) -> None:
+        """``live``, ``passthrough`` or ``original`` (same language, PROJ-5 AK-33)."""
+        self._set_attribute(f"channel.{channel}", mode)
 
     def _set_attribute(self, key: str, value: str) -> None:
         if self._attributes.get(key) != value:

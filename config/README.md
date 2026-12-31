@@ -15,6 +15,13 @@ uv run audio-translator session --config config/demo-de-en.yaml          # real 
 uv run audio-translator session --config config/demo-de-en.yaml --fast   # simulated clock
 ```
 
+In the web app (`uv run audio-translator`, PROJ-5) the Operator chooses one of the configs in
+the config folder (`AT_CONFIG_DIR`, default this folder) in the Operator view
+(`http://localhost:8000/operator`); files without a `session` section (like
+`livekit-venue.yaml`) are not listed. There, address, port and Wi-Fi come from the settings of
+the app (`AT_ADDRESS`, `PORT`, `AT_WIFI_*`, see `.env.example`); `listeners.address`, `.port` and
+`.wifi` only apply to the `session` command. Sessions in the web app always run in real time.
+
 Ctrl+C stops the Session (a second Ctrl+C aborts at once). Exit codes: `0` finished or
 stopped, `2` invalid config (nothing started, no records), `3` error during the Session
 (e.g. audio device lost), `4` Listener delivery cannot start (nothing started, no records).
@@ -112,3 +119,20 @@ Quick start on one machine: `scripts/dev-listeners.sh` (starts LiveKit and a 90-
 with a Passthrough from second 60 to 80). At an event: [`docs/venue.md`](../docs/venue.md).
 Load test with simulated Listeners: `uv run audio-translator loadtest --url http://<address>:<port>/
 [--listeners 200] [--duration 300]`.
+
+## Simulated recording devices (PROJ-5)
+
+For tests and acceptance without audio hardware, `AT_SIMULATED_DEVICES` names a YAML file with
+recording devices that replace the real ones. The app reads it anew every time: delete an entry
+to "unplug" the device (a running Session using it ends with the device as the cause), add it
+again to plug it in. Configs name them like real devices (`input: {type: device, device: <name>}`).
+
+```yaml
+devices:
+  - {name: Demo microphone, file: ../samples/demo-de/audio.wav}   # the file, looped, in real time
+  - {name: Silent input, signal: silence}                         # "No signal" after 5 s
+  - {name: Loud input, signal: tone, level_dbfs: 0}               # 440 Hz; 0 dBFS = "Too loud"
+```
+
+Paths are relative to the file. `scripts/dev.sh` writes such a file and a set of example configs
+to `data/dev/` and starts LiveKit and the web app.

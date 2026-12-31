@@ -18,7 +18,16 @@ cp .env.example .env          # then set the values
 docker compose up -d livekit  # LiveKit server (dev mode)
 uv sync && npm --prefix frontend ci
 npm --prefix frontend run build
-PORT=8000 uv run audio-translator   # http://localhost:8000, /health
+set -a; . ./.env; set +a       # OPERATOR_PASSWORD, SESSION_SECRET, LiveKit keys
+PORT=8000 uv run audio-translator   # web app: Listener page /, QR page /qr, Operator view /operator
+```
+
+Everything at once without audio hardware (PROJ-5): LiveKit, the web app with simulated
+recording devices and example configs, Operator password `operator-dev-password`:
+
+```bash
+npm --prefix frontend run build
+scripts/dev.sh                  # Operator view http://localhost:8000/operator
 ```
 
 Run a Session with fake engines (offline, no GPU), see [`config/README.md`](config/README.md):

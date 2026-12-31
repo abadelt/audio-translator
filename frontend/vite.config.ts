@@ -10,10 +10,11 @@ export default defineConfig({
     // livekit-client is most of the Listener bundle; it comes from the local server only
     chunkSizeWarningLimit: 700,
     rollupOptions: {
-      // Two pages: the Listener page (/) and the QR page (/qr), PROJ-4
+      // The Listener page (/) and the QR page (/qr), PROJ-4; the Operator view (/operator), PROJ-5
       input: {
         listener: resolve(import.meta.dirname, 'index.html'),
         qr: resolve(import.meta.dirname, 'qr.html'),
+        operator: resolve(import.meta.dirname, 'operator.html'),
       },
     },
   },

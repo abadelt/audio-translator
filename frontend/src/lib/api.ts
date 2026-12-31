@@ -1,4 +1,4 @@
-/** HTTP API of the running Session (served by the `session` command, PROJ-4). */
+/** HTTP API of the Listener and QR pages (PROJ-4; the web app answers without a Session, PROJ-5). */
 export interface Channel {
   id: string
   name: string
@@ -6,9 +6,11 @@ export interface Channel {
 }
 
 export interface SessionInfo {
+  /** `waiting` (no Session since the app started), `running` or `ended` */
   state: string
   channels: Channel[]
   livekit_url: string
+  session_id?: string | null
 }
 
 export interface TokenInfo {

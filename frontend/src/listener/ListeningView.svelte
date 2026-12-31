@@ -12,12 +12,15 @@
     t,
     onChange,
     onEnded,
+    onListening = () => {},
   }: {
     channel: Channel
     canChange: boolean
     t: Messages
     onChange: () => void
     onEnded: () => void
+    /** Told whether the Listener is listening (the page stops asking for the Session then). */
+    onListening?: (listening: boolean) => void
   } = $props()
 
   let audio: HTMLAudioElement
@@ -29,6 +32,7 @@
   onMount(() => {
     connection = new ListenerConnection(channel.id, audio, (s) => {
       snap = s
+      onListening(s.listening)
       if (s.ended) onEnded()
     })
   })
@@ -51,6 +55,8 @@
       ? t.live
       : status === 'original'
         ? `${t.original}. ${t.originalLine}`
+        : status === 'same-language'
+          ? `${t.original}. ${t.sameLanguageLine}`
         : status === 'lost'
           ? `${t.lost}. ${t.lostLine}`
           : status === 'connecting'
@@ -70,6 +76,8 @@
         <StatusPill {status} {t} />
         {#if status === 'original'}
           <p class="line">{t.originalLine}</p>
+        {:else if status === 'same-language'}
+          <p class="line">{t.sameLanguageLine}</p>
         {:else if status === 'lost'}
           <p class="line">{t.lostLine}</p>
         {/if}
