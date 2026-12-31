@@ -1,0 +1,339 @@
+[
+ {
+  "at_s": null,
+  "event": {
+   "type": "session.created",
+   "session": {
+    "request_id": "ws-00000000-0000-0000-0000-000000000000",
+    "model": "voxtral-mini-transcribe-realtime-3-1-2",
+    "audio_format": {
+     "encoding": "pcm_s16le",
+     "sample_rate": 16000
+    },
+    "target_streaming_delay_ms": null,
+    "diarize": false,
+    "verbatim": false,
+    "context_bias": [],
+    "language": null,
+    "languages": null,
+    "speaker_references": null,
+    "turn_detection": null
+   }
+  }
+ },
+ {
+  "client": {
+   "type": "session.update",
+   "session": {
+    "audio_format": {
+     "encoding": "pcm_s16le",
+     "sample_rate": 16000
+    },
+    "language": "de",
+    "target_streaming_delay_ms": 240
+   }
+  },
+  "at_s": null
+ },
+ {
+  "at_s": null,
+  "event": {
+   "type": "session.updated",
+   "session": {
+    "request_id": "ws-00000000-0000-0000-0000-000000000000",
+    "model": "voxtral-mini-transcribe-realtime-3-1-2",
+    "audio_format": {
+     "encoding": "pcm_s16le",
+     "sample_rate": 16000
+    },
+    "target_streaming_delay_ms": 240,
+    "diarize": false,
+    "verbatim": false,
+    "context_bias": [],
+    "language": "de",
+    "languages": null,
+    "speaker_references": null,
+    "turn_detection": null
+   }
+  }
+ },
+ {
+  "at_s": 0.826,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": "Guten"
+  }
+ },
+ {
+  "at_s": 1.23,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " Morgen"
+  }
+ },
+ {
+  "at_s": 1.335,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " und"
+  }
+ },
+ {
+  "at_s": 1.73,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " her"
+  }
+ },
+ {
+  "at_s": 1.839,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": "zlich"
+  }
+ },
+ {
+  "at_s": 2.165,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " will"
+  }
+ },
+ {
+  "at_s": 2.219,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": "kommen"
+  }
+ },
+ {
+  "at_s": 2.223,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " zu"
+  }
+ },
+ {
+  "at_s": 2.577,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " unser"
+  }
+ },
+ {
+  "at_s": 2.706,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": "em"
+  }
+ },
+ {
+  "at_s": 3.101,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " Vort"
+  }
+ },
+ {
+  "at_s": 3.151,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": "rag"
+  }
+ },
+ {
+  "at_s": 3.229,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": "."
+  }
+ },
+ {
+  "at_s": 4.951,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " Heute"
+  }
+ },
+ {
+  "at_s": 5.357,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " sprechen"
+  }
+ },
+ {
+  "at_s": 5.465,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " wir"
+  }
+ },
+ {
+  "at_s": 5.465,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " über"
+  }
+ },
+ {
+  "at_s": 5.753,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " ein"
+  }
+ },
+ {
+  "at_s": 6.058,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " neues"
+  }
+ },
+ {
+  "at_s": 6.633,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " Teles"
+  }
+ },
+ {
+  "at_s": 6.644,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": "kop"
+  }
+ },
+ {
+  "at_s": 6.771,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": ","
+  }
+ },
+ {
+  "at_s": 6.959,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " das"
+  }
+ },
+ {
+  "at_s": 6.974,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " im"
+  }
+ },
+ {
+  "at_s": 7.148,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " Juli"
+  }
+ },
+ {
+  "at_s": 7.719,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " gest"
+  }
+ },
+ {
+  "at_s": 7.83,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": "artet"
+  }
+ },
+ {
+  "at_s": 7.83,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " ist"
+  }
+ },
+ {
+  "at_s": 7.94,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": "."
+  }
+ },
+ {
+  "at_s": 9.917,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " Was"
+  }
+ },
+ {
+  "at_s": 9.917,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " ist"
+  }
+ },
+ {
+  "at_s": 10.324,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " eigentlich"
+  }
+ },
+ {
+  "at_s": 10.748,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " dunk"
+  }
+ },
+ {
+  "at_s": 10.856,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": "le"
+  }
+ },
+ {
+  "at_s": 11.269,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": " Mater"
+  }
+ },
+ {
+  "at_s": 11.336,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": "ie"
+  }
+ },
+ {
+  "at_s": 11.49,
+  "event": {
+   "type": "transcription.text.delta",
+   "text": "?"
+  }
+ },
+ {
+  "client": "input_audio.end",
+  "at_s": 12.34
+ },
+ {
+  "at_s": 12.646,
+  "event": {
+   "model": "voxtral-mini-transcribe-realtime-3-1-2",
+   "text": "Guten Morgen und herzlich willkommen zu unserem Vortrag. Heute sprechen wir über ein neues Teleskop, das im Juli gestartet ist. Was ist eigentlich dunkle Materie?",
+   "language": null,
+   "segments": [],
+   "usage": {
+    "prompt_audio_seconds": 12,
+    "prompt_tokens": 37,
+    "total_tokens": 202,
+    "completion_tokens": 165
+   },
+   "type": "transcription.done"
+  }
+ }
+]
