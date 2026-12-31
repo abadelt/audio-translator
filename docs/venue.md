@@ -145,6 +145,14 @@ the log notes `listener delivery: LiveKit connection lost` and `... connection b
 Operator view shows the delivery tile as `Failed`, and the pages play on by themselves once
 LiveKit is back.
 
+A real microphone or mixer is kept at the Session clock: its own delay is taken over with the
+first audio block, time lost on the way (blocks lost by a busy computer, a device clock that
+runs a little slow) is filled with silence, and a device that runs fast loses a few samples.
+The log notes each of these (`audio input behind the session clock ...`, `audio input ahead of
+the session clock ...`) and problems the audio driver reports (`audio input problem`, e.g.
+`input overflow`). A few such lines in a long talk are normal; many in a row point to an
+overloaded computer or a bad USB connection.
+
 ## 4. Ports and firewall
 
 Open these ports on the machine for the venue network (and only there):

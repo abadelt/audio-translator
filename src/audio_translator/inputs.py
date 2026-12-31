@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import math
 from array import array
+from collections import deque
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Protocol
@@ -22,6 +23,7 @@ from audio_translator.devices import (
     simulated_devices_path,
 )
 from audio_translator.errors import ConfigError, InputLostError
+from audio_translator.logs import SessionLog
 
 FRAME_SAMPLES = round(FRAME_S * SAMPLE_RATE)
 
@@ -60,24 +62,102 @@ class FileSource:
             yield frame
 
 
+class InputTimeline:
+    """Keeps the time axis of a real device at the Session clock (AK-52, long Sessions).
+
+    A device counts its own samples: blocks lost on the way (input overflow, a busy
+    computer) and a device clock that runs a little slow or fast would let the input fall
+    further and further behind the Session clock (or run ahead of it), never to catch up.
+    ``place`` compares the arrival time of every block with its position on the input axis.
+    The smallest lateness within ``WINDOW_S`` is the real delay without jitter. Above
+    ``MAX_LATE_S`` the lost time is filled with silence, below ``-MAX_EARLY_S`` (device too
+    fast) samples are dropped, both so that the delay is about zero again. The delay of
+    the first block (the latency of the device) is taken over at once.
+    """
+
+    WINDOW_S = 1.0
+    MAX_LATE_S = 0.06
+    MAX_EARLY_S = 0.03
+
+    def __init__(self) -> None:
+        self.position = 0
+        """Next sample index on the input time axis."""
+        self._window: deque[tuple[float, float]] = deque()
+        self._window_start: float | None = None
+        self._drop = 0
+        self.filled_s = 0.0
+        self.dropped_s = 0.0
+
+    def _reset_window(self, arrival_s: float) -> None:
+        self._window.clear()
+        self._window_start = arrival_s
+
+    def place(self, arrival_s: float, chunk: array[int]) -> tuple[int, array[int], int]:
+        """Where ``chunk`` (arrived at session time ``arrival_s``) goes on the input axis.
+
+        Returns (silence samples to insert before it, the samples to keep, samples dropped).
+        """
+        first = self._window_start is None
+        if first:
+            self._window_start = arrival_s
+        dropped = 0
+        if self._drop:
+            dropped = min(self._drop, len(chunk))
+            chunk = chunk[dropped:]
+            self._drop -= dropped
+        lateness = arrival_s - (self.position + len(chunk)) / SAMPLE_RATE
+        self._window.append((arrival_s, lateness))
+        while self._window and self._window[0][0] < arrival_s - self.WINDOW_S:
+            self._window.popleft()
+        gap = 0
+        assert self._window_start is not None
+        if first or arrival_s - self._window_start >= self.WINDOW_S:
+            # the first block: the delay of the device itself, at once (no "behind" start)
+            floor = lateness if first else min(late for _, late in self._window)
+            if floor > self.MAX_LATE_S:
+                gap = round(floor * SAMPLE_RATE)
+                self.filled_s += gap / SAMPLE_RATE
+                self._reset_window(arrival_s)
+            elif floor < -self.MAX_EARLY_S:
+                self._drop = round(-floor * SAMPLE_RATE)
+                more = min(self._drop, len(chunk))
+                chunk = chunk[more:]
+                self._drop -= more
+                dropped += more
+                self._reset_window(arrival_s)
+        self.dropped_s += dropped / SAMPLE_RATE
+        self.position += gap + len(chunk)
+        return gap, chunk, dropped
+
+
 class DeviceSource:
     """Local audio device (line feed or microphone) through sounddevice."""
 
     STALL_S = 2.0
+    STATUS_LOG_S = 10.0
+    """Callback problems (e.g. input overflow) are logged at most this often."""
 
     def __init__(self, device: int, name: str) -> None:
         self.device = device
         self.name = name
+        self.log: SessionLog | None = None
+        """Set by the Session: filled gaps, drops and callback problems are logged."""
+
+    def _warn(self, msg: str, **fields: object) -> None:
+        if self.log is not None:
+            self.log.warning(msg, device=self.name, **fields)
 
     async def frames(self, clock: SessionClock) -> AsyncIterator[AudioFrame]:
         sd: Any = load_sounddevice()
         if sd is None:
             raise InputLostError("audio backend not available")
         loop = asyncio.get_running_loop()
-        queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        queue: asyncio.Queue[tuple[bytes, str, float] | None] = asyncio.Queue()
 
-        def callback(indata: Any, _frames: int, _time: Any, _status: Any) -> None:
-            loop.call_soon_threadsafe(queue.put_nowait, bytes(indata))
+        def callback(indata: Any, _frames: int, _time: Any, status: Any) -> None:
+            # the arrival time is taken here: a busy Session reads the queue later
+            item = (bytes(indata), str(status) if status else "", loop.time())
+            loop.call_soon_threadsafe(queue.put_nowait, item)
 
         def finished() -> None:
             loop.call_soon_threadsafe(queue.put_nowait, None)
@@ -97,21 +177,55 @@ class DeviceSource:
             stream.start()
         except Exception as exc:
             raise InputLostError(f"cannot open audio device '{self.name}': {exc}") from exc
-        received = 0
+        timeline = InputTimeline()
+        problems = 0
+        problems_logged: float | None = None
         try:
             while True:
                 try:
-                    data = await asyncio.wait_for(queue.get(), self.STALL_S)
+                    item = await asyncio.wait_for(queue.get(), self.STALL_S)
                 except TimeoutError:
                     raise InputLostError(
                         f"audio device '{self.name}' disappeared (no audio for {self.STALL_S:g} s)"
                     ) from None
-                if data is None:
+                if item is None:
                     raise InputLostError(f"audio device '{self.name}' disappeared")
+                data, status, arrived = item
+                arrival_s = clock.at(arrived)
+                if status:
+                    problems += 1
+                    if problems_logged is None or arrival_s - problems_logged >= self.STATUS_LOG_S:
+                        self._warn("audio input problem", status=status, count=problems)
+                        problems_logged = arrival_s
+                        problems = 0
                 chunk = array("h")
                 chunk.frombytes(data)
-                yield AudioFrame(start_s=received / SAMPLE_RATE, samples=chunk)
-                received += len(chunk)
+                at = timeline.position
+                gap, chunk, dropped = timeline.place(arrival_s, chunk)
+                if gap:
+                    self._warn(
+                        "audio input behind the session clock: lost time filled with silence",
+                        at_s=round(at / SAMPLE_RATE, 3),
+                        gap_ms=round(1000 * gap / SAMPLE_RATE),
+                        filled_total_s=round(timeline.filled_s, 3),
+                    )
+                    for offset in range(0, gap, FRAME_SAMPLES):
+                        n = min(FRAME_SAMPLES, gap - offset)
+                        yield AudioFrame(
+                            start_s=(at + offset) / SAMPLE_RATE,
+                            samples=array("h", bytes(2 * n)),
+                            filled=True,
+                        )
+                    at += gap
+                if dropped:
+                    self._warn(
+                        "audio input ahead of the session clock: samples dropped",
+                        at_s=round(at / SAMPLE_RATE, 3),
+                        dropped_ms=round(1000 * dropped / SAMPLE_RATE),
+                        dropped_total_s=round(timeline.dropped_s, 3),
+                    )
+                if chunk:
+                    yield AudioFrame(start_s=at / SAMPLE_RATE, samples=chunk)
         finally:
             with contextlib.suppress(Exception):  # device may already be gone
                 stream.close(ignore_errors=True)

@@ -27,7 +27,7 @@ from audio_translator.engines.base import (
 from audio_translator.engines.cascade import call_stage, stage_observer
 from audio_translator.engines.registry import build_engine
 from audio_translator.errors import ConfigError, InputLostError, StageError
-from audio_translator.inputs import AudioSource, build_source
+from audio_translator.inputs import AudioSource, DeviceSource, build_source
 from audio_translator.logs import SessionLog, add_file_handler
 from audio_translator.outputs import OutputSink, WavFileSink, check_speaker, open_speaker
 from audio_translator.passthrough import (
@@ -43,7 +43,11 @@ from audio_translator.segmentation import Cut, Segmenter
 Status = Literal["completed", "stopped", "aborted", "error"]
 PLAYBACK_CHUNK_S = 0.05
 CATCH_UP_S = 0.5
-"""Frames more than this behind real time skip VAD and recognition (e.g. after a hang)."""
+"""Frames more than this behind real time skip VAD and recognition (e.g. after a hang).
+
+Real devices are kept at the Session clock by ``InputTimeline``; the silence it fills in
+for lost time lies in the past by nature and never counts as behind.
+"""
 
 
 @dataclass
@@ -129,27 +133,66 @@ OPERATOR_REASON = "Operator"
 ChannelMode = Literal["live", "passthrough", "original"]
 
 
-class _OriginalStream:
-    """Writes the Source audio, attenuated, to the sinks at its own position (AK-6, AK-7).
+ORIGINAL_MARGIN_S = 0.05
+"""The original is never written further than this behind the Session clock.
 
-    Starts at ``start`` (sample index) with the notice tone mixed in (EC-7) and follows the
-    input as it arrives, until :meth:`stop` or the end of the input.
+The Listener delivery sends ``LEAD_S`` (0.1 s) behind the Session clock and drops what comes
+later. Real devices deliver their audio late (by their latency); the original then follows
+the input with that delay instead of being written where it was already sent.
+"""
+
+
+class _OriginalStream:
+    """Writes the Source audio, attenuated, to the sinks (AK-6, AK-7, PROJ-5 AK-31, AK-53).
+
+    Starts at session time ``start`` (sample index) with the notice tone mixed in (EC-7)
+    and follows the input as it arrives, until :meth:`stop` or the end of the input. Input
+    sample ``i`` is written at ``i + shift`` on the session time axis: ``shift`` is the
+    delay of the input behind the Session clock (0 for files and simulated devices). It
+    only grows, and only when the input comes later than ``ORIGINAL_MARGIN_S`` allows.
     """
 
     def __init__(self, session: Session, start: int, gain: float, overlay: AudioClip) -> None:
         self._session = session
         self.pos = start
+        """Next sample index on the session time axis (the sinks)."""
+        late = start - round(session.input_end_s * SAMPLE_RATE)
+        self.shift = late if late > round(ORIGINAL_MARGIN_S * SAMPLE_RATE) else 0
         self._overlay = overlay.samples
         self._overlay_start = start
         self._gain = gain
         self._stop_at: int | None = None
+        if self.shift:
+            session.log.info(
+                "original audio follows the late input",
+                delay_ms=self._delay_ms(),
+                at_s=round(start / SAMPLE_RATE, 3),
+            )
         self.task = asyncio.create_task(self._run(), name="passthrough")
+
+    def _delay_ms(self) -> int:
+        return round(1000 * self.shift / SAMPLE_RATE)
+
+    def _keep_up(self) -> None:
+        """The input came too late for the position: delay the original (a short gap)."""
+        now = self._session.clock.now()
+        if self.pos >= round((now - ORIGINAL_MARGIN_S) * SAMPLE_RATE):
+            return
+        behind = round(now * SAMPLE_RATE) - self.pos
+        self.shift += behind
+        self.pos += behind
+        self._session.log.info(
+            "original audio follows the late input",
+            delay_ms=self._delay_ms(),
+            gap_ms=round(1000 * behind / SAMPLE_RATE),
+        )
 
     def _write(self, start: int, end: int, original: bool = True) -> None:
         if end <= start:
             return
         if original:
-            piece = attenuate(self._session.buffer.samples(start, end), self._gain)
+            src = self._session.buffer.samples(start - self.shift, end - self.shift)
+            piece = attenuate(src, self._gain)
         else:
             piece = array("h", bytes(2 * (end - start)))
         mix_into(piece, self._overlay, self._overlay_start - start)
@@ -161,7 +204,9 @@ class _OriginalStream:
     async def _run(self) -> None:
         s = self._session
         while True:
-            target = round(s.input_end_s * SAMPLE_RATE)
+            if round(s.input_end_s * SAMPLE_RATE) + self.shift > self.pos:
+                self._keep_up()  # input arrived: write it where it is not too late
+            target = round(s.input_end_s * SAMPLE_RATE) + self.shift
             if self._stop_at is not None:
                 target = min(target, self._stop_at)
             self._write(self.pos, target)
@@ -306,7 +351,7 @@ class Session:
                 self.on_frame(frame)
             if self._same_language:
                 continue  # nothing is recognized while the original runs (AK-31, AK-34)
-            if self.clock.now() - frame.end_s > CATCH_UP_S:
+            if not frame.filled and self.clock.now() - frame.end_s > CATCH_UP_S:
                 if not behind:
                     self.log.warning(
                         "behind real time, skipping VAD and recognition until caught up",
@@ -914,6 +959,8 @@ def build_session_parts(
     source: AudioSource | None = None
     try:
         source = build_source(loaded, simulated)
+        if isinstance(source, DeviceSource):
+            source.log = log
     except ConfigError as exc:
         issues.extend(exc.issues)
 

@@ -41,6 +41,8 @@ class AudioFrame:
 
     start_s: float
     samples: array[int]
+    filled: bool = False
+    """Silence for time a real device lost (blocks lost, slow clock): never 'behind'."""
 
     @property
     def duration_s(self) -> float:

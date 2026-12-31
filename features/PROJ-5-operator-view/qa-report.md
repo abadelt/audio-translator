@@ -110,6 +110,10 @@ Aus dem Review am 2026-12-31 behoben (mit Tests, die vorher rot waren):
 Aus der Abnahme (Runde 2) behoben:
 - **„Reload devices" bei laufender Pegelanzeige (AK-20, EC-5):** Die Pegelvorschau eines vorhandenen Geräts hielt einen Stream offen, deshalb wurde die Liste nie neu eingelesen. Jetzt schließt „Reload devices" ohne laufende Session zuerst die Vorschau, liest die Liste neu ein, und die nächste Pegelabfrage öffnet die Vorschau wieder. Eine laufende Session wird nie unterbrochen (3 neue Tests in `test_operator_devices.py`: Gerät eingesteckt, nicht gewähltes Gerät ausgesteckt, Reload während der Session; jeweils `closed_by_terminate == 0`).
 
+Aus dem Test mit echtem Mikrofon am 2026-12-31 (Review-Punkte 4 und 5) behoben:
+- **Originalton und Hinweiston gingen bei verzögertem Eingang verloren (AK-31, AK-53):** Der Originalton wurde an der Stelle des Eingangs auf der Session-Uhr geschrieben. Kam der Eingang mehr als 0,1 s später (`LEAD_S`), hatte die Listener-Auslieferung diese Stelle schon als Stille gesendet und verwarf alles, auch den Hinweiston. Jetzt folgt der Originalton dem Eingang mit dessen Verzögerung: höchstens 0,05 s hinter der Session-Uhr, die Verzögerung wächst nur, wenn der Eingang später kommt, und das Beenden wartet nicht mehr auf den Eingang. Für Dateien und simulierte Geräte ändert sich nichts. Tests: `test_device_timing.py`, Originalton bei 50/110/150/300 ms vollständig bei der Auslieferung, Hinweiston bei 110/300 ms vollständig (ohne Fix ab 110 ms rot).
+- **Rückstand echter Geräte wuchs und wurde nie aufgeholt (AK-52):** Die Zeit des Eingangs kam allein aus der Zahl der Samples. Jetzt gleicht eine Zeitachse jeden Block mit seiner Ankunftszeit ab (im Callback gemessen): Die Verzögerung des Geräts wird mit dem ersten Block übernommen, verlorene Zeit (verlorene Blöcke, zu langsame Uhr) wird mit Stille aufgefüllt, ein zu schnelles Gerät verliert ein paar Samples. Die eingefügte Stille zählt nie als „behind real time", die Übersetzung läuft weiter. Im Log stehen Callback-Probleme (`audio input problem`, z. B. input overflow, höchstens alle 10 s mit Anzahl), jede aufgefüllte Lücke und jedes Verwerfen. Tests mit nachgebildetem Gerät, das verzögert liefert, Blöcke verliert und 2 % zu langsam läuft, dazu 600 ms Verzögerung in einer ganzen Session (Segmente werden gesprochen, kein „behind real time") und eine Rechnung für einen 90-Minuten-Vortrag (200 ppm zu langsam, 400 verlorene Blöcke, Jitter).
+
 Während der Entwicklung gefundene und behobene Probleme: Login-Ansicht zeigte kurz die Vorbereitung vor dem ersten Zustand (jetzt „Loading…"), Import-Kreis zwischen App und Operator-API.
 
 ## Sicherheit
@@ -121,7 +125,7 @@ Während der Entwicklung gefundene und behobene Probleme: Login-Ansicht zeigte k
 - Restrisiko (dokumentiert in `docs/venue.md`): Mit `AT_OPERATOR_REMOTE=1` läuft der Login über HTTP im lokalen Netz; Empfehlung getrenntes Netz.
 
 ## Automatisierte Tests
-- Python: 273 Tests grün (nach der Abnahme Runde 2: +3; nach dem Review: +10, `test_operator_devices.py` 8, je 1 in `test_operator_api.py` und `test_operator_control.py`)
+- Python: 289 Tests grün (nach dem Test mit echtem Mikrofon: +16 in `test_device_timing.py`; nach der Abnahme Runde 2: +3; nach dem Review: +10, `test_operator_devices.py` 8, je 1 in `test_operator_api.py` und `test_operator_control.py`)
 - Python (erster Stand): 260 Tests grün (neu: `test_operator_session.py` 12, `test_operator_api.py` 17, `test_operator_control.py` 20, `test_operator_livekit.py` 3); ruff, mypy strict sauber.
 - Frontend: Vitest 29 grün, svelte-check 0 Fehler, ESLint sauber, Build ok.
 - E2E (Playwright, echter LiveKit-Server, Fake-Engines, simulierte Geräte): 42 grün, davon `operator.spec.ts` 12 und `listener-follow.spec.ts` 2; alle PROJ-4-Tests weiter grün.
