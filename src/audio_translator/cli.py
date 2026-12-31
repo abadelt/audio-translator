@@ -231,7 +231,7 @@ async def _run_with_listeners(
     from audio_translator.listeners.delivery import Delivery
     from audio_translator.listeners.preflight import DeliveryError, preflight
 
-    log = SessionLog(logger)
+    log = parts.log if parts is not None else SessionLog(logger)
     channel = loaded.config.session.target_language
     try:
         plan = await preflight(loaded, simulated=simulated)
@@ -250,7 +250,7 @@ async def _run_with_listeners(
             loaded,
             records_dir=records_dir,
             simulated_clock=False,
-            log=parts.log if parts is not None else log,
+            log=log,
             extra_sinks=[delivery.sink(channel)],
             parts=parts,
         )

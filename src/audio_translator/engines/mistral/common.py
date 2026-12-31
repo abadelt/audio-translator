@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 import aiohttp
 
 from audio_translator.errors import ConfigError, EngineError, ServiceProblem
+from audio_translator.logs import redact
 
 EU_ENDPOINT = "https://api.eu.mistral.ai"
 ENDPOINT_ENV = "AT_MISTRAL_ENDPOINT"
@@ -86,6 +87,8 @@ class MistralError(EngineError):
         """``setup`` (fix the setup), ``unreachable`` (temporary) or ``segment`` (this one)."""
         self.retryable = retryable
         self.status = status
+        if detail:
+            detail = redact(detail)
         self.detail = detail
         self.retry_after_s = retry_after_s
         super().__init__(cause if not detail else f"{cause} ({detail})")

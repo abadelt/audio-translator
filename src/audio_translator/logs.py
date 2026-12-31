@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -11,6 +12,19 @@ from pathlib import Path
 from typing import Any
 
 LOGGER_NAME = "audio_translator.session"
+
+# Secrets that never appear in a log line, whatever logged them (PROJ-6, AK-11)
+SECRET_VARIABLES = ("MISTRAL_API_KEY",)
+REDACTED = "***"
+
+
+def redact(text: str) -> str:
+    """Replace the value of every secret variable in text."""
+    for name in SECRET_VARIABLES:
+        value = os.environ.get(name, "")
+        if len(value) >= 4 and value in text:
+            text = text.replace(value, REDACTED)
+    return text
 
 
 class JsonFormatter(logging.Formatter):
@@ -25,7 +39,7 @@ class JsonFormatter(logging.Formatter):
             entry.update(fields)
         if record.exc_info:
             entry["exc"] = self.formatException(record.exc_info)
-        return json.dumps(entry, ensure_ascii=False)
+        return redact(json.dumps(entry, ensure_ascii=False))
 
 
 def configure_logging(level: str = "INFO") -> logging.Logger:
