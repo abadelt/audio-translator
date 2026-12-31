@@ -9,7 +9,7 @@ Nächste freie ID: PROJ-20
 | PROJ-3 | Passthrough on stage failure (original audio at reduced volume + notice, automatic recovery, failures contained per channel) | Approved | features/PROJ-3-passthrough-on-stage-failure/ |
 | PROJ-4 | Listener page (QR code, pick a Language Channel, listen over WebRTC/LiveKit) | Approved | features/PROJ-4-listener-page/ |
 | PROJ-5 | Operator view (password, start/stop Session, switch Source Language, health and Lag per stage and channel) | Approved | features/PROJ-5-operator-view/ |
-| PROJ-6 | Cloud engines de→en (recognition, translation, speech synthesis through EU providers; budget cap) | Roadmap | |
+| PROJ-6 | Cloud engines (Mistral, EU endpoint: live recognition, translation, speech synthesis; de→en measured, en→de selectable; Silero VAD; start check, cost display and budget cap; replay runs with real recordings) | Planned | features/PROJ-6-cloud-engines/ |
 | PROJ-7 | Several Language Channels (en, de, fr, nl; original audio when Source = Target Language) | Roadmap | |
 | PROJ-8 | Venue audio outputs (route a Language Channel to a sound-card channel) | Roadmap | |
 | PROJ-9 | Termbase (load per Session; hints for recognition, forced renderings in translation) | Roadmap | |
@@ -20,7 +20,7 @@ Nächste freie ID: PROJ-20
 | PROJ-14 | Local GPU engines (VAD, recognition, translation, speech synthesis per briefing §5) | Roadmap | |
 | PROJ-15 | Separate processes or containers per stage | Roadmap | |
 | PROJ-16 | Fully offline operation and GPU replay benchmark (final model choice) | Roadmap | |
-| PROJ-17 | Light CPU engines (Silero VAD, Pocket TTS or Piper, possibly Nemotron on CPU; smoke tests with real audio; license check incl. Piper GPL) | Roadmap | |
+| PROJ-17 | Light CPU engines (Pocket TTS or Piper, possibly Nemotron on CPU; smoke tests with real audio; license check incl. Piper GPL) | Roadmap | |
 | PROJ-18 | HTTPS for the Listener page (real domain and certificate, e.g. Let's Encrypt; keep the phone screen on) | Roadmap | |
 | PROJ-19 | Past Sessions in the Operator view (list, read and download transcripts, delete with confirmation) | Roadmap | |
 
@@ -32,11 +32,11 @@ Nächste freie ID: PROJ-20
   - PROJ-3 (needs PROJ-1)
   - PROJ-4 (needs PROJ-1)
   - PROJ-5 (needs PROJ-1, PROJ-3 for health, PROJ-4)
-  - PROJ-6 (needs PROJ-1; measured with PROJ-2)
+  - PROJ-6 (needs PROJ-1, PROJ-3, PROJ-5; measured with PROJ-2)
   - PROJ-17 (needs PROJ-1; after PROJ-6)
 - **P1 (M2: breadth):**
   - PROJ-7 (needs PROJ-1, PROJ-4)
-  - PROJ-10 (needs PROJ-2)
+  - PROJ-10 (needs PROJ-2; becomes the next feature if PROJ-6 misses the Lag target)
   - PROJ-9 (needs PROJ-6)
   - PROJ-11 (needs PROJ-4)
   - PROJ-8 (needs PROJ-7)
