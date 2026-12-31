@@ -72,3 +72,35 @@ export function sparkPoints(
   })
   return { points: pts.join(' '), max }
 }
+
+/** Euro amount for the cost tile (PROJ-6): €0.0123 below 1 €, else €4.20. */
+export function euro(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '–'
+  if (Math.abs(value) < 1) return `€${value.toFixed(value === 0 ? 2 : 4)}`
+  return `€${value.toFixed(2)}`
+}
+
+/** Amount of "Continue for another €10": the cap from the config, without needless zeros. */
+export function euroStep(value: number): string {
+  return Number.isInteger(value) ? `€${value}` : `€${value.toFixed(2)}`
+}
+
+/** Text of the cost state (AK-28, AK-29): never only a color. */
+export function costLabel(level: string | null | undefined): string {
+  if (level === 'reached') return 'Budget cap reached'
+  if (level === 'warning') return '80 % of the budget cap reached'
+  return 'Within budget'
+}
+
+/** Share of the cap for the bar, 0..1. */
+export function costFraction(total: number, cap: number): number {
+  if (!(cap > 0)) return 0
+  return Math.min(1, Math.max(0, total / cap))
+}
+
+export const STAGE_TITLES: Record<string, string> = {
+  vad: 'VAD',
+  recognition: 'Recognition',
+  translation: 'Translation',
+  synthesis: 'Speech synthesis',
+}

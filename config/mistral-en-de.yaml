@@ -1,0 +1,47 @@
+# Example Session config with the Mistral engines (PROJ-6): English → German.
+# Audio and text go to Mistral at its EU address (https://api.eu.mistral.ai); set the key first:
+#   export MISTRAL_API_KEY=...          (see docs/venue.md: account, training off, spending limit)
+#   uv run audio-translator session --config config/mistral-en-de.yaml
+# Without a key (tests, development): the simulated service, see docs/mistral.md.
+# At the venue, choose the microphone or mixer as input in the Operator view (or set
+# input.type: device). Paths are relative to this file.
+session:
+  source_language: en
+  target_language: de
+  seed: 42
+
+input:
+  type: file
+  path: ../samples/mistral-en/speech-en.wav
+
+segmentation:
+  pause_ms: 400              # a pause this long ends a Segment
+  max_segment_s: 5.0         # forced cut at the next word boundary after this
+  min_segment_s: 0.5
+
+timeouts:
+  stage_timeout_s: 4.0       # a stage call (or a stall of the speech) longer than this fails
+  channel_timeout_s: 6.0     # the first tone of a Segment must come this long after its cut
+
+budget:
+  cap_eur: 10                # estimated costs per Session; then Passthrough ("Continue for another €10")
+
+engines:
+  vad:
+    engine: silero           # local, no internet (threshold 0.5, min_speech_ms 64, min_silence_ms 96)
+  recognition:
+    engine: mistral          # Voxtral Realtime, live over a WebSocket
+    model: voxtral-mini-transcribe-realtime-3-1
+    target_streaming_delay_ms: 240
+  translation:
+    engine: mistral
+    model: mistral-small-2603
+  synthesis:
+    engine: mistral          # Voxtral TTS as a PCM stream: playback starts with the first tone
+    model: voxtral-mini-tts-3-1
+    voices:
+      en: voice_1786         # Sky (British English)
+      de: voice_3158         # Jonas (German)
+
+records:
+  dir: ../data/sessions
