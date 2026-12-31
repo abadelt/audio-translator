@@ -447,9 +447,7 @@ class Controller:
         engines = list(parts.stages.values())
         try:
             if parts.cloud and offline is None:
-                await self._check(parts)
-            if self._stop_requested:
-                raise StartFailed(StartError("Start cancelled: the Session was not started."))
+                await self._check(parts)  # "Stop" during the check cancels the start (EC-11)
             if loaded.config.listeners.enabled:
                 publisher, info = await self._connect_delivery(channel, log)
         except BaseException:

@@ -11,7 +11,7 @@ dem Mac geprüft.
 ## Ergebnis
 **Produktionsreif:** Ja, unter Vorbehalt der Prüfung auf dem Mac (AK-41 bis AK-45)
 - Akzeptanzkriterien: 41 von 41 in der Factory prüfbaren bestanden (AK-1 bis AK-40, AK-46); AK-41 bis AK-45 offen (Mac)
-- Bugs: Critical 0 · High 0 · Medium 0 · Low 1 (offen) · behoben während QA: 2
+- Bugs: Critical 0 · High 0 · Medium 0 · Low 1 (offen) · behoben während QA: 3
 
 ## Akzeptanzkriterien
 - ✅ AK-1: de→en-Session mit Mistral-Engines: Erkennung live, Übersetzung je Segment, Sprache mit Standardstimme (`test_de_en_session_with_mistral`)
@@ -75,6 +75,7 @@ dem Mac geprüft.
 ## Bugs
 - **B-1 (High, behoben):** Nach dem Umbau des `session`-Befehls schrieb die Listener-Lieferung ihre Logzeilen ohne Session-Zeit (`t`); ein bestehender PROJ-4-Test schlug fehl. Behoben in `97c7d2f`.
 - **B-2 (Medium, behoben):** In `scripts/dev.sh` bekam der simulierte Dienst den 90-Minuten-Vortrag nur als Skript nach Uhrzeit; der Lag in der Dev-Umgebung lag dadurch bei 6–10 s. Jetzt als bekannte Aufnahme registriert: Median 2,7 s.
+- **B-4 (High, behoben):** Stop während des Starts brach auch Sessions ohne Cloud-Engines ab; PROJ-5 (EC-10) verlangt dort Start und sofortiges Ende. Jetzt bricht Stop nur während der Mistral-Prüfung ab (EC-11).
 - **B-3 (Low, offen):** Ist die Budgetgrenze erreicht, zeigt die Kachel „Recognition" „Failed: budget cap reached", obwohl nichts kaputt ist. Ursache steht dabei; die Kostenkachel und der Language Channel zeigen den richtigen Zustand.
 
 ## Sicherheit
