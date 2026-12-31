@@ -129,6 +129,8 @@ class Controller:
         self._reload_level: dict[str, Any] | None = None
         self._lock = asyncio.Lock()
         self._stop_requested = False
+        self._stop_check: asyncio.Event | None = None
+        """Set by "Stop" while the start check runs: ends the check at once (EC-11)."""
         self._listener_state: ListenerState = "waiting"
         self._listener_info: ListenerInfo | None = None
         self.version = 0
@@ -361,6 +363,11 @@ class Controller:
             self._changed()
         try:
             await asyncio.wait_for(self._start(offline), START_TIMEOUT_S + 30)
+        except StartCancelled:
+            # EC-11: Stop during the check ends it at once, back to the start state.
+            self.start_error = None
+            self.phase = "ended" if self.summary else "idle"
+            self.log.info("session start cancelled from the operator view")
         except StartFailed as exc:
             self.start_error = exc.error
             self.phase = "ended" if self.summary else "idle"
@@ -378,15 +385,25 @@ class Controller:
 
     async def _check(self, parts: SessionParts) -> None:
         """PROJ-6: check the cloud services before anything is started or written."""
+        if self._stop_requested:
+            raise StartCancelled()
         self.checking = True
+        stop = self._stop_check = asyncio.Event()
         self._changed()
+        check = asyncio.create_task(check_engines(parts.stages), name="start check")
+        stopped = asyncio.create_task(stop.wait(), name="start check stop")
         try:
-            result: CheckResult = await check_engines(parts.stages)
+            await asyncio.wait({check, stopped}, return_when=asyncio.FIRST_COMPLETED)
         finally:
+            self._stop_check = None
+            for task in (check, stopped):
+                task.cancel()
+            await asyncio.gather(check, stopped, return_exceptions=True)
             self.checking = False
             self._changed()
-        if self._stop_requested:
-            raise StartFailed(StartError("Start cancelled: the Session was not started."))
+        if self._stop_requested or check.cancelled():
+            raise StartCancelled()
+        result: CheckResult = check.result()
         if result.ok:
             self._offline = None
             return
@@ -595,6 +612,8 @@ class Controller:
         """AK-26 (the confirmation is in the page); EC-10 while starting."""
         if self.phase == "starting":
             self._stop_requested = True
+            if self._stop_check is not None:
+                self._stop_check.set()
             return
         if self.current is None or self.phase != "running":
             raise ControlError("No Session is running.")
@@ -665,6 +684,10 @@ class Controller:
         if current is not None and self.phase in ("running", "stopping"):
             out["session"] = session_state(current)
         return out
+
+
+class StartCancelled(Exception):
+    """The operator stopped the start during the start check (EC-11): no message."""
 
 
 class StartFailed(Exception):

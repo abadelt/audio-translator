@@ -194,7 +194,7 @@ def problem(stage: str, error: MistralError, extra: str = "") -> ServiceProblem:
     remedy = REMEDIES.get(error.cause, "Check the setup of this engine.")
     if extra:
         remedy = f"{extra} {remedy}"
-    cause = str(error)
+    cause = "no answer in time" if error.cause == "timeout" else str(error)
     kind = "unreachable" if error.kind == "unreachable" else "setup"
     return ServiceProblem(SERVICE_NAMES.get(stage, stage), cause, remedy, kind)
 

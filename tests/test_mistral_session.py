@@ -413,14 +413,47 @@ async def test_operator_stop_during_the_check_leaves_nothing(
     records = tmp_path / "rec"
     c = Controller(settings_for(tmp_path, mistral_config(SPEECH_DE, records)))
     c.select("mistral.yaml")
-    mistral_sim.set_fault("all", "slow", delay_s=2.0)
+    mistral_sim.set_fault("all", "hang")
     task = asyncio.create_task(c.start())
     await wait_until(lambda: c.checking, 5)
+    stopped = time.monotonic()
     c.stop()
     await task
+    # Abnahme B-2: Stop ends the check at once, not after its 10 s
+    assert time.monotonic() - stopped < 1.0
     assert c.phase in ("idle", "ended")
+    assert c.start_error is None
     assert c.current is None
     assert not records.exists()
+    # a new Session can start right away
+    mistral_sim.clear_faults()
+    await c.start()
+    phase: str = c.phase  # changed by start (mypy narrows the attribute)
+    assert phase == "running", c.start_error
+    c.stop()
+    await c.wait()
+    await c.preview.stop()
+
+
+async def test_operator_hanging_mistral_offers_start_with_original(
+    mistral_sim: MistralSim, tmp_path: Path
+) -> None:
+    """Abnahme B-1: a service that does not answer counts as unreachable (AK-17, AK-18)."""
+    records = tmp_path / "rec"
+    c = Controller(settings_for(tmp_path, mistral_config(SPEECH_DE, records)))
+    c.select("mistral.yaml")
+    mistral_sim.set_fault("all", "hang")
+    started = time.monotonic()
+    await c.start()
+    assert time.monotonic() - started < 11.5
+    error = c.start_error
+    assert error is not None and error.offline
+    assert all("Error" not in p["cause"] for p in error.problems)
+    assert not records.exists()
+    await c.start(original=True)
+    assert c.phase == "running", c.start_error
+    c.stop()
+    await c.wait()
     await c.preview.stop()
 
 

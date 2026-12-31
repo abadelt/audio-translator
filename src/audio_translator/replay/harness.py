@@ -392,7 +392,8 @@ def confirm_costs(
         print(
             f"Nicht gestartet: Die Monatsgrenze für Replay-Läufe würde überschritten "
             f"(bisher {fmt(spent, '€', 4)} + Schätzung {fmt(total, '€', 4)} > Grenze "
-            f"{fmt(cap, '€', 2)}). Grenze ändern: monthly_cap_eur in der Run-Config oder "
+            f"{fmt(cap, '€', 2 if cap >= 1 else 4)}). Grenze ändern: monthly_cap_eur in der "
+            "Run-Config oder "
             "--monthly-cap.",
             file=err,
         )

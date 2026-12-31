@@ -273,13 +273,18 @@ class MistralRecognition:
         if key is None:
             raise missing_key()
         try:
-            ws = await self._http.session().ws_connect(
-                self._url(),
-                headers=self._http.headers(key),
-                heartbeat=None,
-                autoping=True,
-                max_msg_size=0,
-                timeout=aiohttp.ClientWSTimeout(ws_receive=None, ws_close=2.0),
+            # aiohttp has no read timeout for the handshake: a service that accepts the
+            # connection but never answers must count as "unreachable" (AK-17).
+            ws = await asyncio.wait_for(
+                self._http.session().ws_connect(
+                    self._url(),
+                    headers=self._http.headers(key),
+                    heartbeat=None,
+                    autoping=True,
+                    max_msg_size=0,
+                    timeout=aiohttp.ClientWSTimeout(ws_receive=None, ws_close=2.0),
+                ),
+                CONNECT_TIMEOUT_S,
             )
         except aiohttp.WSServerHandshakeError as exc:
             if exc.status == 403:
@@ -309,8 +314,14 @@ class MistralRecognition:
                     }
                 )
             )
+        except (aiohttp.ClientError, OSError, TimeoutError) as exc:
+            # No first answer in time or the connection broke: not reachable (AK-17).
+            with contextlib.suppress(Exception):
+                await ws.close()
+            raise connection_error(exc) from None
         except BaseException:
-            await ws.close()
+            with contextlib.suppress(Exception):
+                await ws.close()
             raise
         return ws
 

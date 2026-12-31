@@ -23,6 +23,7 @@ from audio_translator.costs import (
 from audio_translator.engines.base import EngineContext
 from audio_translator.engines.check import check_engines
 from audio_translator.engines.mistral.common import (
+    CONNECT_TIMEOUT_S,
     EU_ENDPOINT,
     MistralError,
     classify,
@@ -405,7 +406,7 @@ async def test_start_check_offline_is_unreachable(mistral_sim: MistralSim) -> No
     result = await check_engines(stages)
     await close(stages)
     assert result.unreachable
-    assert {p.cause for _s, p in result.problems} <= {"no connection", "timeout"}
+    assert {p.cause for _s, p in result.problems} <= {"no connection", "no answer in time"}
 
 
 async def test_start_check_takes_at_most_its_time(mistral_sim: MistralSim) -> None:
@@ -416,6 +417,20 @@ async def test_start_check_takes_at_most_its_time(mistral_sim: MistralSim) -> No
     await close(stages)
     assert time.monotonic() - start < 2.5
     assert result.unreachable
+
+
+async def test_start_check_hang_longer_than_connect_timeout_is_unreachable(
+    mistral_sim: MistralSim,
+) -> None:
+    """Abnahme B-1: the live recognition gives up on its own first; still "unreachable"."""
+    mistral_sim.set_fault("all", "hang")
+    stages = engines()
+    result = await check_engines(stages, timeout_s=CONNECT_TIMEOUT_S + 1.5)
+    await close(stages)
+    assert result.unreachable and not result.setup
+    causes = {p.cause for _s, p in result.problems}
+    assert causes and all("Error" not in c for c in causes)
+    assert {s for s, _p in result.problems} == {"recognition", "translation", "synthesis"}
 
 
 # --- costs per stage (AK-26) ----------------------------------------------------------------

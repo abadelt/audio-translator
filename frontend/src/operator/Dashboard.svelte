@@ -180,6 +180,18 @@
     void act(() => api.stop())
   }
 
+  /** EC-11: the start request is still open while Mistral is checked, so this bypasses `act`. */
+  async function cancelStart() {
+    actionError = ''
+    try {
+      op = await api.stop()
+      lastOk = Date.now()
+    } catch (error) {
+      if (handle(error)) return
+      actionError = error instanceof Error ? error.message : String(error)
+    }
+  }
+
   function onKey(event: KeyboardEvent) {
     if (confirmStop && event.key === 'Escape') cancelStop()
   }
@@ -310,6 +322,10 @@
         <button class="btn primary" type="button" onclick={start} disabled={!canStart}>
           {phase === 'starting' ? (op?.checking ? 'Checking Mistral…' : 'Starting…') : 'Start session'}
         </button>
+        {#if phase === 'starting'}
+          <!-- EC-11: no Session runs yet, so Stop cancels the start without a confirmation -->
+          <button class="btn danger" type="button" onclick={cancelStart} disabled={stale} data-testid="cancel-start">Stop</button>
+        {/if}
       {/if}
       <button class="btn" type="button" onclick={logout}>Log out</button>
     </div>

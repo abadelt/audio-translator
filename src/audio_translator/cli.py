@@ -192,6 +192,15 @@ def run_session(
             _print_config_error(exc)
             return EXIT_CONFIG
         offline: tuple[str, str] | None = None
+        if parts.cloud and simulated:
+            # Cloud services answer in real time: a simulated clock would time them out.
+            print(
+                "Cloud engines (Mistral) run in real time only: start without --fast and "
+                "with session.clock: realtime.",
+                file=sys.stderr,
+            )
+            runner.run(close_engines(list(parts.stages.values())))
+            return EXIT_CONFIG
         if parts.cloud:
             code, offline = _check_cloud(runner, parts, original_if_offline)
             if code is not None:

@@ -97,7 +97,7 @@ async def test_unreachable_exit_6_or_start_with_original(sim: MistralSim, tmp_pa
     await sim.go_offline(None)
     code, out, err = await cli("session", "--config", str(config), env=env_for(sim))
     assert code == 6, out + err
-    assert "no connection" in err or "timeout" in err
+    assert "no connection" in err or "no answer in time" in err
     assert not records.exists()
     # with the option: starts in Passthrough and returns once the service answers
     task = asyncio.create_task(
@@ -112,6 +112,28 @@ async def test_unreachable_exit_6_or_start_with_original(sim: MistralSim, tmp_pa
     assert "[Passthrough" in marks
     lines = [x for x in marks.splitlines() if x[:1].isdigit()]
     assert lines, "no translated Segment after the return"
+
+
+async def test_hanging_service_is_unreachable(sim: MistralSim, tmp_path: Path) -> None:
+    """Abnahme B-1: no answer within the check time counts as "no connection" (exit 6)."""
+    records = tmp_path / "rec"
+    config = session_config(tmp_path, records)
+    sim.set_fault("all", "hang")
+    code, out, err = await cli("session", "--config", str(config), env=env_for(sim))
+    assert code == 6, out + err
+    assert "Error" not in err
+    assert "--original-if-offline" in err
+    assert not records.exists()
+
+
+async def test_fast_with_cloud_engines_is_refused(sim: MistralSim, tmp_path: Path) -> None:
+    records = tmp_path / "rec"
+    config = session_config(tmp_path, records)
+    code, out, err = await cli("session", "--config", str(config), "--fast", env=env_for(sim))
+    assert code == 2, out + err
+    assert "real time only" in err
+    assert sim.stats.chat_requests == 0
+    assert not records.exists()
 
 
 def run_config(tmp: Path, cap: float | None = None) -> Path:

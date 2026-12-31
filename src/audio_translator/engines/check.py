@@ -10,6 +10,8 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
+import aiohttp
+
 from audio_translator.engines.base import CheckableEngine
 from audio_translator.engines.mistral.common import SERVICE_NAMES
 from audio_translator.errors import ServiceProblem
@@ -88,6 +90,31 @@ async def check_engines(
         exc = task.exception()
         if isinstance(exc, ServiceProblem):
             result.problems.append((stage, exc))
+        elif isinstance(exc, TimeoutError):
+            # A service that does not answer is not reachable, not set up wrongly (AK-17).
+            result.problems.append(
+                (
+                    stage,
+                    ServiceProblem(
+                        SERVICE_NAMES.get(stage, stage),
+                        "no answer in time",
+                        "Check the internet connection of this machine, then try again.",
+                        "unreachable",
+                    ),
+                )
+            )
+        elif isinstance(exc, aiohttp.ClientError | OSError):
+            result.problems.append(
+                (
+                    stage,
+                    ServiceProblem(
+                        SERVICE_NAMES.get(stage, stage),
+                        "no connection",
+                        "Check the internet connection of this machine, then try again.",
+                        "unreachable",
+                    ),
+                )
+            )
         elif exc is not None:
             result.problems.append(
                 (

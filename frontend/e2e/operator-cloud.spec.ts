@@ -147,6 +147,35 @@ test('AK-17, AK-18, AK-19: offline → Try again / Start with original audio →
   await expect(page.getByTestId('passthrough-info')).toHaveCount(0, { timeout: 20_000 })
 })
 
+test('EC-11: Stop during the start check cancels the start at once; a new start works', async ({ page }) => {
+  await fault('/_sim/faults', { service: 'all', mode: 'hang' })
+  await login(page)
+  await page.getByRole('radio', { name: /^mistral German/ }).check()
+  await page.getByRole('button', { name: 'Start session' }).click()
+  await expect(page.getByTestId('checking')).toBeVisible({ timeout: 5000 })
+  const stop = page.getByTestId('cancel-start')
+  await expect(stop).toBeEnabled()
+  await axe(page)
+  await stop.click()
+  await expect(page.getByTestId('checking')).toHaveCount(0, { timeout: 2000 })
+  await expect(page.getByTestId('start-error')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Start session' })).toBeEnabled({ timeout: 2000 })
+  await fault('/_sim/faults', {}, 'DELETE')
+  await page.getByRole('button', { name: 'Start session' }).click()
+  await expect(page.getByTestId('phase')).toHaveText('Running', { timeout: 15_000 })
+})
+
+test('AK-17: a Mistral service that does not answer counts as no connection', async ({ page }) => {
+  await fault('/_sim/faults', { service: 'all', mode: 'hang' })
+  await login(page)
+  await page.getByRole('radio', { name: /^mistral German/ }).check()
+  await page.getByRole('button', { name: 'Start session' }).click()
+  await expect(page.getByTestId('try-again')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('start-original')).toBeVisible()
+  await expect(page.getByTestId('start-error')).toContainText('No connection to Mistral')
+  await expect(page.getByTestId('start-problems')).not.toContainText('Error')
+})
+
 test('AK-28, AK-29, AK-30: budget cap reached → Passthrough; continue raises the cap', async ({ page }) => {
   await login(page)
   await page.getByRole('radio', { name: /mistral-budget/ }).check()
