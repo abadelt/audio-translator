@@ -54,10 +54,12 @@ Project setup (scaffolding, LiveKit container, environment variables) is not a f
 
 ## Open checks before the first event
 
-Left over from the PROJ-4 review (merged 2026-12-30). They need hardware that wasn't available; tick them off here.
+Left over from the PROJ-4 review (merged 2026-12-30) and the PROJ-5 review (merged 2026-12-31). Tick them off here.
 
 - [ ] **Android phone (PROJ-4, AK-38, AK-39):** Chrome in the venue Wi-Fi over plain HTTP: sound through headphones, and sound keeps playing with the screen locked for 10 minutes. Passed on an iPhone (Safari) on 2026-12-30. If sound stops on Android, PROJ-18 moves up.
 - [ ] **Full load test (PROJ-4, AK-32):** 200 Listeners for 5 minutes on the event machine, with the venue setup from `docs/venue.md`. So far only 40 Listeners for 25 s on a Mac (0.00 % loss).
+- [ ] **Audio input disconnected during a Session (PROJ-5, AK-29, AK-52):** with the real mixer or a USB microphone: unplug it while a Session runs; the Session ends and names the device. Plug it back in, "Reload devices", start again without restarting the app. So far only tested with a simulated device; the Mac's built-in microphone passed a 6.7-minute Session on 2026-12-31.
+- [ ] **Time "Resume translation" again (PROJ-5, AK-55):** 11.6 s in the microphone test on 2026-12-31, with placeholder engines. This follows from the spec: the Segment in progress does not count, then two successful Segments of up to 5 s each. Measure it again with the first real engines (PROJ-6); if it is too long for the Operator, shorten the return for the manual case.
 
 ## Carry-overs for upcoming specs
 
