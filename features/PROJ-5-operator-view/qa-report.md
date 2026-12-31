@@ -107,6 +107,9 @@ Aus dem Review am 2026-12-31 behoben (mit Tests, die vorher rot waren):
 - **Sprachumschalter während des Starts einer späteren Session (AK-30):** Der Klick ging an die vorige, beendete Session. Jetzt gilt er für die startende Session (`test_ak30_language_while_the_second_session_starts`).
 - **Andere Schreibweisen des Pfads (AK-7):** `//operator.html`, `/%2e/operator.html`, `/OPERATOR.html` lieferten die Seite an andere Geräte. Jetzt wird der Pfad normalisiert geprüft und zusätzlich die tatsächlich ausgelieferte Datei (`test_ak7_other_spellings_of_the_operator_page_get_404`).
 
+Aus der Abnahme (Runde 2) behoben:
+- **„Reload devices" bei laufender Pegelanzeige (AK-20, EC-5):** Die Pegelvorschau eines vorhandenen Geräts hielt einen Stream offen, deshalb wurde die Liste nie neu eingelesen. Jetzt schließt „Reload devices" ohne laufende Session zuerst die Vorschau, liest die Liste neu ein, und die nächste Pegelabfrage öffnet die Vorschau wieder. Eine laufende Session wird nie unterbrochen (3 neue Tests in `test_operator_devices.py`: Gerät eingesteckt, nicht gewähltes Gerät ausgesteckt, Reload während der Session; jeweils `closed_by_terminate == 0`).
+
 Während der Entwicklung gefundene und behobene Probleme: Login-Ansicht zeigte kurz die Vorbereitung vor dem ersten Zustand (jetzt „Loading…"), Import-Kreis zwischen App und Operator-API.
 
 ## Sicherheit
@@ -118,7 +121,7 @@ Während der Entwicklung gefundene und behobene Probleme: Login-Ansicht zeigte k
 - Restrisiko (dokumentiert in `docs/venue.md`): Mit `AT_OPERATOR_REMOTE=1` läuft der Login über HTTP im lokalen Netz; Empfehlung getrenntes Netz.
 
 ## Automatisierte Tests
-- Python: 270 Tests grün (nach dem Review: +10, `test_operator_devices.py` 8, je 1 in `test_operator_api.py` und `test_operator_control.py`)
+- Python: 273 Tests grün (nach der Abnahme Runde 2: +3; nach dem Review: +10, `test_operator_devices.py` 8, je 1 in `test_operator_api.py` und `test_operator_control.py`)
 - Python (erster Stand): 260 Tests grün (neu: `test_operator_session.py` 12, `test_operator_api.py` 17, `test_operator_control.py` 20, `test_operator_livekit.py` 3); ruff, mypy strict sauber.
 - Frontend: Vitest 29 grün, svelte-check 0 Fehler, ESLint sauber, Build ok.
 - E2E (Playwright, echter LiveKit-Server, Fake-Engines, simulierte Geräte): 42 grün, davon `operator.spec.ts` 12 und `listener-follow.spec.ts` 2; alle PROJ-4-Tests weiter grün.

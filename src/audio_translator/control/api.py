@@ -7,7 +7,6 @@
    sends one, an ``Origin`` equal to the app's own (AK-13).
 """
 
-import asyncio
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -164,7 +163,7 @@ def operator_router(controller: Controller, access: OperatorAccess) -> APIRouter
     @api.get("/inputs", dependencies=read)
     async def inputs(response: Response) -> dict[str, Any]:
         response.headers.update(NO_STORE)
-        return await asyncio.to_thread(controller.inputs)  # reads the device list anew
+        return await controller.reload_inputs()  # reads the device list anew
 
     @api.get("/level", dependencies=read)
     async def level(response: Response) -> dict[str, Any]:

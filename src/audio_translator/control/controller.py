@@ -107,6 +107,8 @@ class Controller:
         self.summary: dict[str, Any] | None = None
         self.start_error: StartError | None = None
         self.preview = LevelPreview()
+        self._reloading = 0
+        self._reload_level: dict[str, Any] | None = None
         self._lock = asyncio.Lock()
         self._stop_requested = False
         self._listener_state: ListenerState = "waiting"
@@ -212,6 +214,26 @@ class Controller:
             "simulated": devices.simulated,
         }
 
+    async def reload_inputs(self) -> dict[str, Any]:
+        """Reload devices (AK-20, EC-5): the current device list, also while the level runs.
+
+        PortAudio is read anew only while no stream is open. Without a Session, the level
+        preview is closed for this, and the next level request opens it again. A running
+        Session is never interrupted: its stream stays open and the list stays as it is.
+        """
+        if not self._idle():
+            return await asyncio.to_thread(self.inputs)
+        self._reloading += 1
+        try:
+            if self.preview.target is not None:
+                self._reload_level = {"source": "preview", **self.preview.snapshot()}
+                await self.preview.stop()
+            return await asyncio.to_thread(self.inputs)
+        finally:
+            self._reloading -= 1
+            if not self._reloading:
+                self._reload_level = None
+
     def _preview_target(self) -> PreviewTarget | None:
         entry = self._entry()
         if entry is None or entry.loaded is None:
@@ -237,6 +259,8 @@ class Controller:
             return {"source": "session", **current.input.state()}
         if not self._idle():
             return {"source": "none"}
+        if self._reloading:  # the preview opens again after the device list was read anew
+            return self._reload_level or {"source": "none"}
         target = self._preview_target()
         if target is None:
             entry = self._entry()

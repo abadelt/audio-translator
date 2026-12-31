@@ -277,3 +277,73 @@ def test_ak29_unplugged_plugged_in_again_and_started_anew(
         assert sd.closed_by_terminate == 0
 
     run(main)
+
+
+async def _preview_running_on_built_in_microphone(c: Controller) -> None:
+    c.select_input("Built-in Microphone")
+    assert c.level()["source"] == "preview"  # the page asks for the level all the time
+    await wait_for(lambda: c.level()["connected"] is True, 5)
+
+
+def test_reload_while_the_level_of_a_connected_device_runs_finds_a_new_device(
+    sd: FakeSoundDevice, controller: Controller
+) -> None:
+    """Abnahme: "Reload devices" while the level preview keeps a stream open (AK-20, EC-5)."""
+
+    async def main() -> None:
+        await _preview_running_on_built_in_microphone(controller)
+        sd.plugged.append("USB Mixer")  # the mixer is plugged in
+        reload = asyncio.create_task(controller.reload_inputs())
+        for _ in range(5):  # the page keeps asking for the level meanwhile
+            controller.level()
+            await asyncio.sleep(0.01)
+        listed = await reload
+        assert listed["devices"] == ["Built-in Microphone", "USB Mixer"]
+        assert listed["config_input"]["connected"] is True
+        assert sd.closed_by_terminate == 0
+        # the next level request opens the preview again
+        await wait_for(lambda: controller.level()["connected"] is True, 5)
+        assert controller.level()["device"] == "Built-in Microphone"
+        assert sd.closed_by_terminate == 0
+        await controller.preview.stop()
+
+    run(main)
+
+
+def test_reload_while_the_level_runs_drops_an_unplugged_device(
+    sd: FakeSoundDevice, controller: Controller
+) -> None:
+    async def main() -> None:
+        sd.plugged.append("Headset")
+        await asyncio.to_thread(controller.inputs)
+        await _preview_running_on_built_in_microphone(controller)
+        sd.plugged.remove("Headset")  # a device that is not selected is unplugged
+        for _ in range(3):
+            listed = await controller.reload_inputs()
+            assert listed["devices"] == ["Built-in Microphone"]
+            controller.level()
+        assert sd.closed_by_terminate == 0
+        await wait_for(lambda: controller.level()["connected"] is True, 5)
+        await controller.preview.stop()
+
+    run(main)
+
+
+def test_reload_during_a_session_leaves_its_stream_open(
+    sd: FakeSoundDevice, controller: Controller
+) -> None:
+    async def main() -> None:
+        sd.plugged.append("USB Mixer")
+        await controller.start()
+        assert phase(controller) == "running", controller.start_error
+        await asyncio.sleep(0.5)  # the Session's input stream is open
+        sd.plugged.append("Headset")
+        listed = await controller.reload_inputs()
+        assert "Headset" not in listed["devices"]  # read anew after the Session
+        assert sd.closed_by_terminate == 0 and phase(controller) == "running"
+        controller.stop()
+        await controller.wait()
+        assert "Headset" in (await controller.reload_inputs())["devices"]
+        assert sd.closed_by_terminate == 0
+
+    run(main)
