@@ -17,6 +17,7 @@ from audio_translator.devices import (
     SimulatedDevice,
     find_simulated,
     load_sounddevice,
+    open_stream,
     resolve_device,
     simulated_devices_path,
 )
@@ -82,7 +83,9 @@ class DeviceSource:
             loop.call_soon_threadsafe(queue.put_nowait, None)
 
         try:
-            stream = sd.RawInputStream(
+            stream = open_stream(
+                sd,
+                "input",
                 samplerate=SAMPLE_RATE,
                 channels=1,
                 dtype="int16",

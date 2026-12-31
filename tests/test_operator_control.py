@@ -520,3 +520,44 @@ def test_ec9_a_new_app_starts_nothing_by_itself(env: dict[str, Any]) -> None:
     assert phase(c) == "idle"
     assert c.snapshot()["session"] is None
     assert c.listener_state() == ("waiting", None)
+
+
+def test_ak30_language_while_the_second_session_starts(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While a later Session starts, the click is for the starting Session, not the old one."""
+    import audio_translator.control.controller as controller_module
+    from audio_translator.session import prepare_session as real_prepare
+
+    def slow_prepare(*args: Any, **kwargs: Any) -> Any:
+        time.sleep(0.8)
+        return real_prepare(*args, **kwargs)
+
+    monkeypatch.setattr(controller_module, "prepare_session", slow_prepare)
+
+    async def main() -> None:
+        c = Controller(env["settings"])
+        c.select("demo.yaml")
+        await c.start()
+        assert phase(c) == "running", c.start_error
+        first = c.current
+        c.stop()
+        await c.wait()
+        assert phase(c) == "ended"
+        starting = asyncio.create_task(c.start())
+        await wait_for(lambda: c.phase == "starting", 2)
+        await asyncio.sleep(0.2)
+        c.set_language("en")  # no "Unknown language: en"
+        assert c.snapshot()["selection"]["language"] == "en"
+        assert first is not None and first.session.source_language == "de"
+        await starting
+        assert phase(c) == "running", c.start_error
+        assert c.current is not first
+        state = c.snapshot()["session"]
+        assert state["current_language"] == "en"
+        await asyncio.sleep(0.3)
+        assert c.snapshot()["session"]["channel"]["mode"] == "original"
+        c.stop()
+        await c.wait()
+
+    run(main)

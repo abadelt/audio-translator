@@ -100,7 +100,14 @@ Darstellung und Doku
 - ✅ EC-16: Bei gleicher Sprache oder ohne Session ist „Play original audio" nicht verfügbar (`test_ec16_…`, `test_ak30_…`, Screenshot).
 
 ## Bugs
-Keine offenen. Während der Entwicklung gefundene und behobene Probleme: Login-Ansicht zeigte kurz die Vorbereitung vor dem ersten Zustand (jetzt „Loading…"), Import-Kreis zwischen App und Operator-API.
+Keine offenen.
+
+Aus dem Review am 2026-12-31 behoben (mit Tests, die vorher rot waren):
+- **Ein- und ausgesteckte echte Geräte (AK-20, EC-5, AK-29):** PortAudio las die Geräteliste nur beim ersten Zugriff. Jetzt wird PortAudio bei „Reload devices", bei der Prüfung vor dem Start und während der Pegelanzeige eines fehlenden Geräts neu initialisiert, nur wenn kein Stream offen ist und nie aus zwei Threads zugleich (`test_operator_devices.py`, 8 Tests mit nachgebildetem `sounddevice`-Modul, auch Start → Gerät weg → Gerät wieder da → neuer Start).
+- **Sprachumschalter während des Starts einer späteren Session (AK-30):** Der Klick ging an die vorige, beendete Session. Jetzt gilt er für die startende Session (`test_ak30_language_while_the_second_session_starts`).
+- **Andere Schreibweisen des Pfads (AK-7):** `//operator.html`, `/%2e/operator.html`, `/OPERATOR.html` lieferten die Seite an andere Geräte. Jetzt wird der Pfad normalisiert geprüft und zusätzlich die tatsächlich ausgelieferte Datei (`test_ak7_other_spellings_of_the_operator_page_get_404`).
+
+Während der Entwicklung gefundene und behobene Probleme: Login-Ansicht zeigte kurz die Vorbereitung vor dem ersten Zustand (jetzt „Loading…"), Import-Kreis zwischen App und Operator-API.
 
 ## Sicherheit
 - Operator-Pfade standardmäßig nur von der Maschine selbst (sonst 404, auch mit gültigem Cookie).
@@ -111,7 +118,8 @@ Keine offenen. Während der Entwicklung gefundene und behobene Probleme: Login-A
 - Restrisiko (dokumentiert in `docs/venue.md`): Mit `AT_OPERATOR_REMOTE=1` läuft der Login über HTTP im lokalen Netz; Empfehlung getrenntes Netz.
 
 ## Automatisierte Tests
-- Python: 260 Tests grün (neu: `test_operator_session.py` 12, `test_operator_api.py` 17, `test_operator_control.py` 20, `test_operator_livekit.py` 3); ruff, mypy strict sauber.
+- Python: 270 Tests grün (nach dem Review: +10, `test_operator_devices.py` 8, je 1 in `test_operator_api.py` und `test_operator_control.py`)
+- Python (erster Stand): 260 Tests grün (neu: `test_operator_session.py` 12, `test_operator_api.py` 17, `test_operator_control.py` 20, `test_operator_livekit.py` 3); ruff, mypy strict sauber.
 - Frontend: Vitest 29 grün, svelte-check 0 Fehler, ESLint sauber, Build ok.
 - E2E (Playwright, echter LiveKit-Server, Fake-Engines, simulierte Geräte): 42 grün, davon `operator.spec.ts` 12 und `listener-follow.spec.ts` 2; alle PROJ-4-Tests weiter grün.
 

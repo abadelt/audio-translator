@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib
 import os
+import threading
+import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -22,8 +24,68 @@ def load_sounddevice() -> Any | None:
         return None
 
 
-def resolve_device(spec: str | int, kind: str, field: str) -> int:
-    """Find an input or output device by index or (part of its) name."""
+# --- PortAudio's device list -----------------------------------------------------------
+#
+# PortAudio reads the list of devices once, when it is initialized. The web app (PROJ-5)
+# runs for days, so devices plugged in or out after its start would stay unknown. Before a
+# device is looked up for the Operator, PortAudio is initialized anew, but only while no
+# stream is open (terminating closes all of them) and never from two threads at once.
+
+_PA_LOCK = threading.RLock()
+_STREAMS: weakref.WeakSet[Any] = weakref.WeakSet()
+
+
+def open_stream(sd: Any, kind: Literal["input", "output"], **kwargs: Any) -> Any:
+    """Open a raw stream; while it is open, the device list is not read anew."""
+    with _PA_LOCK:
+        cls = sd.RawInputStream if kind == "input" else sd.RawOutputStream
+        stream = cls(**kwargs)
+        _STREAMS.add(stream)
+        return stream
+
+
+def _streams_open() -> bool:
+    return any(not getattr(s, "closed", False) for s in list(_STREAMS))
+
+
+def refresh_devices() -> bool:
+    """Read the current list of devices (plugged in or out since the last look).
+
+    Returns whether PortAudio was initialized anew; not while a stream is open.
+    """
+    if simulated_devices_path() is not None:
+        return False  # read anew on every call anyway
+    sd = load_sounddevice()
+    terminate = getattr(sd, "_terminate", None)
+    initialize = getattr(sd, "_initialize", None)
+    if terminate is None or initialize is None:
+        return False
+    with _PA_LOCK:
+        if _streams_open():
+            return False
+        try:
+            terminate()
+        except Exception:
+            return False
+        initialize()
+    return True
+
+
+def _query_devices(sd: Any) -> list[Any]:
+    with _PA_LOCK:
+        return list(sd.query_devices())
+
+
+def _default_device(sd: Any, kind: str) -> Any:
+    with _PA_LOCK:
+        return sd.default.device[0 if kind == "input" else 1]
+
+
+def resolve_device(spec: str | int, kind: str, field: str, *, refresh: bool = False) -> int:
+    """Find an input or output device by index or (part of its) name.
+
+    ``refresh``: read the current device list first (see ``refresh_devices``).
+    """
     sd = load_sounddevice()
     if sd is None:
         raise ConfigError(
@@ -31,12 +93,14 @@ def resolve_device(spec: str | int, kind: str, field: str) -> int:
         )
     channels_key = "max_input_channels" if kind == "input" else "max_output_channels"
     try:
-        devices = list(sd.query_devices())
+        if refresh:
+            refresh_devices()
+        devices = _query_devices(sd)
     except Exception as exc:
         raise ConfigError(field, f"cannot list audio devices: {exc}") from None
     usable = [(i, d) for i, d in enumerate(devices) if d.get(channels_key, 0) > 0]
     if spec == "default":
-        default = sd.default.device[0 if kind == "input" else 1]
+        default = _default_device(sd, kind)
         if isinstance(default, int) and default >= 0:
             return default
     if isinstance(spec, int) or (isinstance(spec, str) and spec.isdigit()):
@@ -116,7 +180,8 @@ class InputDevices:
     simulated: bool = False
 
 
-def list_input_devices() -> InputDevices:
+def list_input_devices(*, refresh: bool = False) -> InputDevices:
+    """``refresh``: read the current device list first (AK-20, EC-5)."""
     sim = simulated_devices_path()
     if sim is not None:
         try:
@@ -127,7 +192,9 @@ def list_input_devices() -> InputDevices:
     if sd is None:
         return InputDevices(problem=f"Audio support is not installed: {INSTALL_HINT}.")
     try:
-        devices = list(sd.query_devices())
+        if refresh:
+            refresh_devices()
+        devices = _query_devices(sd)
     except Exception as exc:
         return InputDevices(
             problem=f"Cannot list audio devices ({exc}). Check that the operating system "
@@ -153,13 +220,16 @@ def find_simulated(spec: str | int, field_name: str) -> SimulatedDevice:
     raise ConfigError(field_name, f"unknown audio input device '{spec}' (available: {names})")
 
 
-def device_connected(spec: str | int) -> bool:
-    """Whether the device named in a config is connected now (AK-20)."""
+def device_connected(spec: str | int, *, refresh: bool = False) -> bool:
+    """Whether the device named in a config is connected now (AK-20).
+
+    ``refresh``: read the current device list first (see ``refresh_devices``).
+    """
     try:
         if simulated_devices_path() is not None:
             find_simulated(spec, "input.device")
         else:
-            resolve_device(spec, "input", "input.device")
+            resolve_device(spec, "input", "input.device", refresh=refresh)
     except ConfigError:
         return False
     return True

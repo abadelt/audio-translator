@@ -85,7 +85,9 @@ On this machine, open **http://localhost:8000/operator** and log in. Then:
    and cannot be started; after editing a file, click "Reload list".
 2. **Audio input:** the input of the config is preselected; any connected recording device can
    be chosen instead (for the next Session only, the file is not changed). A device that is not
-   connected is marked "not connected". The level meter shows whether sound arrives ("No signal"
+   connected is marked "not connected". A device plugged in or out while the app runs shows up
+   after "Reload devices" (and is checked again at the start); no restart of the app is needed.
+   The device list is only read anew while no Session runs. The level meter shows whether sound arrives ("No signal"
    after 5 s of silence, "Too loud" when the input overdrives); nothing is recorded meanwhile.
 3. **Start session.** The checks from PROJ-4 run first (real time, address, keys, LiveKit within
    5 s); a failing check shows the cause and what to do, nothing is written, and you can try

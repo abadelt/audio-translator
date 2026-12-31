@@ -190,8 +190,12 @@ class Controller:
         self._changed()
 
     def inputs(self) -> dict[str, Any]:
-        """Input choices for the selected config (AK-19, AK-20, AK-23, EC-6)."""
-        devices = list_input_devices()
+        """Input choices for the selected config (AK-19, AK-20, AK-23, EC-6).
+
+        Reads the current device list (plugged in or out since the app started, EC-5);
+        blocking, so the API calls it in a thread.
+        """
+        devices = list_input_devices(refresh=True)
         entry = self._entry()
         config_input: dict[str, Any] | None = None
         if entry is not None and entry.loaded is not None:
@@ -244,9 +248,13 @@ class Controller:
         return {"source": "preview", **self.preview.snapshot()}
 
     def set_language(self, language: str) -> None:
-        """AK-30: before and during the Session, one click, no question."""
+        """AK-30: before and during the Session, one click, no question.
+
+        While a Session starts, ``current`` is still the previous, ended Session: the choice
+        goes into the selection, which the starting Session takes over.
+        """
         current = self.current
-        if current is not None and self.phase in ("running", "starting"):
+        if current is not None and self.phase == "running":
             try:
                 current.session.set_source_language(language)
             except ValueError:
@@ -326,7 +334,9 @@ class Controller:
         input_label = entry.input_label or ""
         if isinstance(spec, DeviceInput):
             input_label = str(spec.device)
-            if not await asyncio.to_thread(device_connected, spec.device):
+            # the device list as it is now, not as at the app's start (AK-20, AK-29)
+            connected = await asyncio.to_thread(device_connected, spec.device, refresh=True)
+            if not connected:
                 raise StartFailed(
                     StartError(
                         f"The audio input '{spec.device}' is not connected. Connect it or "

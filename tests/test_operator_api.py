@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -248,3 +250,79 @@ def test_ak6_qr_page_shows_the_final_address_before_any_session(tmp_path: Path) 
     assert qr["wifi"]["ssid"] == "Gast"
     assert c.get("/api/qr/listener.svg").status_code == 200
     assert c.get("/api/qr/wifi.svg").status_code == 200
+
+
+def _raw_get(app: Any, raw_path: str, client_addr: tuple[str, int]) -> int:
+    """GET with the path exactly as sent (no normalizing by the HTTP client)."""
+    from urllib.parse import unquote
+
+    status: list[int] = []
+    messages = [{"type": "http.request", "body": b"", "more_body": False}]
+
+    async def receive() -> dict[str, Any]:
+        if messages:
+            return messages.pop()
+        await asyncio.sleep(1)  # the response is complete by then
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict[str, Any]) -> None:
+        if message["type"] == "http.response.start":
+            status.append(message["status"])
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": unquote(raw_path),
+        "raw_path": raw_path.encode(),
+        "root_path": "",
+        "query_string": b"",
+        "headers": [(b"host", b"testserver")],
+        "client": client_addr,
+        "server": ("testserver", 80),
+    }
+    asyncio.run(app(scope, receive, send))
+    return status[0]
+
+
+OTHER_SPELLINGS = [
+    "/operator.html",
+    "//operator.html",
+    "/%2e/operator.html",
+    "/./operator.html",
+    "/OPERATOR.html",
+    "/Operator",
+    "//operator",
+    "/assets/../operator.html",
+    "/%2Foperator.html",
+]
+
+
+def test_ak7_other_spellings_of_the_operator_page_get_404(tmp_path: Path) -> None:
+    from audio_translator.app import FRONTEND_DIST, is_operator_file, is_operator_path
+
+    for path in OTHER_SPELLINGS:
+        assert is_operator_path(path), path
+    assert not is_operator_path("/") and not is_operator_path("/qr")
+    assert is_operator_file("OPERATOR.HTML") and is_operator_file("assets/operator-x.js")
+    if not (FRONTEND_DIST / "operator.html").is_file():
+        pytest.skip("frontend not built")
+    s = settings(tmp_path)
+    controller = Controller(s)
+    app = create_app(controller, controller=controller, access=OperatorAccess(s))
+    assets = sorted(p.name for p in (FRONTEND_DIST / "assets").glob("operator*"))
+    asset_paths = [f"/assets/{n}" for n in assets] + [f"//assets/{n}" for n in assets]
+    for path in OTHER_SPELLINGS + asset_paths + [f"/assets/{n.upper()}" for n in assets]:
+        assert _raw_get(app, path, REMOTE) == 404, path
+    # on this machine the page and its files are there
+    assert _raw_get(app, "/operator", LOCAL) == 200
+    for path in [f"/assets/{n}" for n in assets]:
+        assert _raw_get(app, path, LOCAL) == 200, path
+    # the Listener page stays reachable from other devices
+    assert _raw_get(app, "/", REMOTE) == 200
+    # in the session command there is no Operator view at all (AK-5)
+    plain = create_app()
+    for path in ["/operator.html", "//operator.html", "/%2e/operator.html"]:
+        assert _raw_get(plain, path, LOCAL) == 404, path

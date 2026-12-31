@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from audio_translator.audio import SAMPLE_RATE, WavStreamWriter
-from audio_translator.devices import load_sounddevice, resolve_device
+from audio_translator.devices import load_sounddevice, open_stream, resolve_device
 
 
 class OutputSink(Protocol):
@@ -44,8 +44,8 @@ class SpeakerSink:
     def __init__(self, device: int) -> None:
         sd: Any = load_sounddevice()
         assert sd is not None
-        self._stream = sd.RawOutputStream(
-            samplerate=SAMPLE_RATE, channels=1, dtype="int16", device=device
+        self._stream = open_stream(
+            sd, "output", samplerate=SAMPLE_RATE, channels=1, dtype="int16", device=device
         )
         self._stream.start()
 

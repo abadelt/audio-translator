@@ -21,6 +21,7 @@ from audio_translator.devices import (
     SimulatedDevice,
     find_simulated,
     load_sounddevice,
+    open_stream,
     resolve_device,
 )
 from audio_translator.errors import ConfigError
@@ -142,7 +143,10 @@ class LevelPreview:
         loop = asyncio.get_running_loop()
         while not self._idle():
             try:
-                index = await asyncio.to_thread(resolve_device, target.name, "input", "input")
+                # the device may have been plugged in since the last try (EC-5)
+                index = await asyncio.to_thread(
+                    resolve_device, target.name, "input", "input", refresh=True
+                )
             except ConfigError:
                 self._missing(target.name)
                 await asyncio.sleep(RETRY_S)
@@ -158,7 +162,9 @@ class LevelPreview:
                 loop.call_soon_threadsafe(q.put_nowait, None)
 
             try:
-                stream = sd.RawInputStream(
+                stream = open_stream(
+                    sd,
+                    "input",
                     samplerate=SAMPLE_RATE,
                     channels=1,
                     dtype="int16",
