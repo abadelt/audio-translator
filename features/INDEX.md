@@ -9,7 +9,7 @@ Nächste freie ID: PROJ-20
 | PROJ-3 | Passthrough on stage failure (original audio at reduced volume + notice, automatic recovery, failures contained per channel) | Approved | features/PROJ-3-passthrough-on-stage-failure/ |
 | PROJ-4 | Listener page (QR code, pick a Language Channel, listen over WebRTC/LiveKit) | Approved | features/PROJ-4-listener-page/ |
 | PROJ-5 | Operator view (password, start/stop Session, switch Source Language, health and Lag per stage and channel) | Approved | features/PROJ-5-operator-view/ |
-| PROJ-6 | Cloud engines (Mistral, EU endpoint: live recognition, translation, speech synthesis; de→en measured, en→de selectable; Silero VAD; start check, cost display and budget cap; replay runs with real recordings) | Planned | features/PROJ-6-cloud-engines/ |
+| PROJ-6 | Cloud engines (Mistral, EU endpoint: live recognition, translation, speech synthesis; de→en measured, en→de selectable; Silero VAD; start check, cost display and budget cap; replay runs with real recordings) | Approved | features/PROJ-6-cloud-engines/ |
 | PROJ-7 | Several Language Channels (en, de, fr, nl; original audio when Source = Target Language) | Roadmap | |
 | PROJ-8 | Venue audio outputs (route a Language Channel to a sound-card channel) | Roadmap | |
 | PROJ-9 | Termbase (load per Session; hints for recognition, forced renderings in translation) | Roadmap | |

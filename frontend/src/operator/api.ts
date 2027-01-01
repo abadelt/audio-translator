@@ -12,6 +12,8 @@ export interface ConfigItem {
   target_language: string | null
   input: { kind: string | null; label: string | null; device: string | null }
   delivery: boolean
+  cloud: boolean
+  budget_eur: number | null
   valid: boolean
   issues: Issue[]
   notes: string[]
@@ -75,6 +77,32 @@ export interface ChannelState {
   language: string
 }
 
+export interface CostState {
+  total_eur: number
+  cap_eur: number
+  step_eur: number
+  share: number
+  level: 'normal' | 'warning' | 'reached'
+  stages: Record<string, number>
+  extensions: number
+}
+
+export interface CostRecord {
+  estimated_total_eur: number
+  stages_eur: Record<string, number>
+  cap_eur: number
+  initial_cap_eur: number
+  cap_extensions: { at_s: number; at: string; amount_eur: number; cap_eur: number; spent_eur: number }[]
+}
+
+export interface ServiceProblem {
+  stage: string
+  service: string
+  cause: string
+  remedy: string
+  kind: 'setup' | 'unreachable'
+}
+
 export interface RunningSession {
   id: string
   config: string
@@ -89,6 +117,7 @@ export interface RunningSession {
   stages: Record<'vad' | 'recognition' | 'translation' | 'synthesis', StageState>
   delivery: { state: 'OK' | 'Failed' | 'Off' | 'Starting'; listeners: number | null; reason: string | null }
   channel: ChannelState
+  costs: CostState | null
 }
 
 export interface Summary {
@@ -109,6 +138,7 @@ export interface Summary {
   lag_median_s: number | null
   lag_p95_s: number | null
   records: string
+  costs: CostRecord | null
 }
 
 export type Phase = 'idle' | 'starting' | 'running' | 'stopping' | 'ended'
@@ -117,8 +147,16 @@ export interface OperatorState {
   version: number
   phase: Phase
   selection: { config_id: string | null; input: string; language: string | null }
-  selected: { name: string; languages: string[]; source_language: string; target_language: string } | null
-  start_error: { message: string; issues: Issue[] } | null
+  selected: {
+    name: string
+    languages: string[]
+    source_language: string
+    target_language: string
+    cloud: boolean
+    budget_eur: number | null
+  } | null
+  start_error: { message: string; issues: Issue[]; problems: ServiceProblem[]; offline: boolean } | null
+  checking: boolean
   summary: Summary | null
   listener_url: string | null
   qr_url: string | null
@@ -189,7 +227,8 @@ export const api = {
   select: (config_id: string) => call<OperatorState>('POST', 'select', { config_id }),
   input: (input: string) => call<OperatorState>('POST', 'input', { input }),
   language: (language: string) => call<OperatorState>('POST', 'language', { language }),
-  start: () => call<OperatorState>('POST', 'start', {}, 45000),
+  start: (original = false) => call<OperatorState>('POST', 'start', { original }, 45000),
+  budget: (cap_eur: number) => call<OperatorState>('POST', 'budget', { cap_eur }),
   stop: () => call<OperatorState>('POST', 'stop', {}),
   original: (on: boolean) => call<OperatorState>('POST', 'original', { on }),
 }

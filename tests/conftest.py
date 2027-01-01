@@ -60,3 +60,20 @@ def livekit_factory(tmp_path: Path) -> Iterator[Callable[..., LiveKitServer]]:
 @pytest.fixture
 def livekit(livekit_factory: Callable[..., LiveKitServer]) -> LiveKitServer:
     return livekit_factory()
+
+
+@pytest.fixture
+async def mistral_sim(monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
+    """The simulated Mistral service in this event loop (PROJ-6, AK-38), key and address set."""
+    from audio_translator.mistral_sim import SIM_KEY, MistralSim
+
+    sim = MistralSim(
+        tracks=[("en", REPO_ROOT / "samples/mistral-en/speech-en.wav",
+                 REPO_ROOT / "samples/mistral-en/script.yaml")],
+        wordlist=REPO_ROOT / "samples/wordlist-de-en.yaml",
+    )  # fmt: skip
+    url = await sim.start()
+    monkeypatch.setenv("AT_MISTRAL_ENDPOINT", url)
+    monkeypatch.setenv("MISTRAL_API_KEY", SIM_KEY)
+    yield sim
+    await sim.stop()

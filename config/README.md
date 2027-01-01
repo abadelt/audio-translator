@@ -8,6 +8,8 @@ Example Session configs (YAML). Paths inside a config are relative to the config
 | `demo-en-de.yaml` | English sample audio (`samples/demo-en/`) → German, fake engines, offline |
 | `demo-de-en-outage.yaml` | like `demo-de-en.yaml`, but the translation fails from second 8 to 16: Passthrough and return (PROJ-3) |
 | `demo-de-en-listeners.yaml` | like `demo-de-en.yaml`, plus delivery to Listeners on this machine (PROJ-4) |
+| `mistral-de-en.yaml` | German speech (`samples/mistral-de/`) → English with the Mistral engines and Silero VAD (PROJ-6, needs `MISTRAL_API_KEY` or the simulated service) |
+| `mistral-en-de.yaml` | English speech (`samples/mistral-en/`) → German with the Mistral engines (PROJ-6) |
 | `livekit-venue.yaml` | not a Session config: the LiveKit server config for an event ([`docs/venue.md`](../docs/venue.md)) |
 
 ```bash
@@ -24,7 +26,11 @@ the app (`AT_ADDRESS`, `PORT`, `AT_WIFI_*`, see `.env.example`); `listeners.addr
 
 Ctrl+C stops the Session (a second Ctrl+C aborts at once). Exit codes: `0` finished or
 stopped, `2` invalid config (nothing started, no records), `3` error during the Session
-(e.g. audio device lost), `4` Listener delivery cannot start (nothing started, no records).
+(e.g. audio device lost), `4` Listener delivery cannot start (nothing started, no records),
+`5` a cloud service is not set up (key missing or invalid, no credit, model or voice not
+available; nothing started, no records), `6` a cloud service cannot be reached (nothing
+started; with `--original-if-offline` the Session starts in Passthrough instead and returns to
+translation as soon as the service answers, PROJ-6).
 
 ## Fields
 
@@ -43,6 +49,7 @@ stopped, `2` invalid config (nothing started, no records), `3` error during the 
 | `passthrough.recover_after` | successful Segments in a row that end Passthrough (default 2, ≥ 1) |
 | `passthrough.simulated_triggers` | list of `{at_s, reason}`: Passthrough from outside at this Session time, without automatic return (stand-in for the budget cap of PROJ-6) |
 | `engines.<stage>.engine` | engine per stage: `vad`, `recognition`, `translation`, `synthesis`, `channel`; a built-in name or `module:factory` |
+| `budget.cap_eur` | estimated costs of the cloud engines per Session in € (default 10, > 0); when reached: Passthrough until the Operator continues (PROJ-6) |
 | `output.speaker` | optional live output: `default`, device name/index or `simulated` |
 | `records.dir` | folder for the records (default `$AT_DATA_DIR/sessions` or `./data/sessions`) |
 | `listeners.enabled` | deliver the Language Channel to Listeners' phones over LiveKit (default `false`) |
@@ -63,6 +70,11 @@ Real audio devices need the optional extra: `uv sync --extra audio` (PortAudio).
 | `synthesis` | `fake` | `chars_per_second` (default 14), `volume`: artificial tones |
 | `channel` | `cascade` (default) | translation, then speech synthesis |
 | `channel` | `fake` | no stages: speaks the recognized text as tones; `chars_per_second`, `volume` |
+
+| `vad` | `silero` | Silero VAD v6.3, local (ONNX, bundled): `threshold` (default 0.5), `min_speech_ms` (64), `min_silence_ms` (96), `model` (other ONNX file) |
+| `recognition` | `mistral` | Voxtral Realtime live over a WebSocket: `model` (default `voxtral-mini-transcribe-realtime-3-1`), `target_streaming_delay_ms` (240), `latency_s` (0.5, how much later the words arrive), `chunk_ms` (100), `flush_after_ms` (160), `word_idle_s` (0.8), `reconnect_grace_s` (2.0), `resend_max_s` (5), `finish_wait_s` (3), `price_eur_per_minute` |
+| `translation` | `mistral` | chat model: `model` (default `mistral-small-2603`), `temperature` (0), `max_tokens` (200), `price_eur_per_million_input_tokens`, `price_eur_per_million_output_tokens` |
+| `synthesis` | `mistral` | Voxtral TTS as a PCM stream: `model` (default `voxtral-mini-tts-3-1`), `voices` per target language (default `en: voice_1786`, `de: voice_3158`), `voice` (one voice for all), `volume` (1.0), `price_eur_per_million_chars` |
 
 Every fake engine also takes these options to simulate problems:
 
@@ -136,3 +148,38 @@ devices:
 
 Paths are relative to the file. `scripts/dev.sh` writes such a file and a set of example configs
 to `data/dev/` and starts LiveKit and the web app.
+
+## Cloud engines (Mistral, PROJ-6)
+
+The `mistral` engines send audio and text to Mistral at its **EU address**
+`https://api.eu.mistral.ai`; there is no fallback to another address. The key comes only from
+the environment variable `MISTRAL_API_KEY` (never from a config) and never appears in logs,
+records, reports or the Operator view. Set up the account as described in
+[`docs/venue.md`](../docs/venue.md).
+
+- **Start check:** before a Session with a cloud engine starts, every Mistral service is asked
+  once (at most 10 s). A setup problem (key, credit, model, voice) stops the start with service,
+  cause and remedy (exit code `5`). A service that cannot be reached stops the start too (exit
+  code `6`); the Operator can try again or start with the original audio
+  (`--original-if-offline` on the command line).
+- **Costs:** the Session estimates its costs from the audio minutes (recognition), the tokens
+  (translation) and the characters (speech synthesis), at the prices below. They are shown in the
+  Operator view, written to `session.json` (`costs`) and the summary. At 80 % of `budget.cap_eur`
+  a warning is logged; at 100 % the Session switches to Passthrough (reason
+  `Budget cap reached`) and does not return by itself. "Continue for another €10" in the
+  Operator view raises the cap by 10 € and translation resumes.
+- **Default prices** (in €, changeable per engine): list prices in USD × 0.86 (fixed rate) ×
+  1.10 (10 % surcharge for the EU address):
+
+  | Service | List price | Default in the config |
+  |---|---|---|
+  | Recognition (Voxtral Realtime) | $0.008 per minute | 0.00757 € per minute |
+  | Translation (Mistral Small) | $0.15 / $0.60 per million tokens in / out | 0.142 / 0.568 € |
+  | Speech synthesis (Voxtral TTS) | $13 per million characters | 12.298 € |
+
+  The estimate is not the bill: set a monthly spending limit in the Mistral console as well.
+- **Response times:** every Session writes the response times of recognition, translation and
+  speech synthesis (`stage-times.json`, summary in `session.json`).
+- **Without a key** (tests, development): `uv run audio-translator mistral-sim` and
+  `AT_MISTRAL_ENDPOINT=http://127.0.0.1:8790`, see [`docs/mistral.md`](../docs/mistral.md).
+  `AT_MISTRAL_ENDPOINT` only accepts addresses on this machine.

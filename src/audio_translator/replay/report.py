@@ -491,11 +491,69 @@ class ReportWriter:
             )
         self.table(["Aufnahme", "Richtung", "Audio", "Status", "Records"], rows)
 
+    def cloud(self) -> None:
+        """PROJ-6, AK-37: estimated costs and response times per stage."""
+        c = self.r.get("cloud")
+        if not c:
+            return
+        self.add("## Kosten und Antwortzeiten (Cloud-Engines)", "")
+        estimate = c.get("estimate_eur") or {}
+        stages = sorted(set(c.get("stages_eur", {})) | set(c.get("stage_times", {})))
+        rows = []
+        for stage in stages:
+            t = c.get("stage_times", {}).get(stage) or {}
+            rows.append(
+                [
+                    stage,
+                    fmt(c.get("stages_eur", {}).get(stage), "€", 4),
+                    fmt((estimate.get("stages_eur") or {}).get(stage), "€", 4),
+                    fmt(t.get("median_s"), "s"),
+                    fmt(t.get("p95_s"), "s"),
+                    fmt(t.get("count")),
+                ]
+            )
+        rows.append(
+            [
+                "**gesamt**",
+                fmt(c.get("total_eur"), "€", 4),
+                fmt(estimate.get("total_eur"), "€", 4),
+                "",
+                "",
+                "",
+            ]
+        )
+        self.table(
+            [
+                "Stufe",
+                "Kosten (geschätzt)",
+                "Vorab-Schätzung",
+                "Antwort Median",
+                "Antwort p95",
+                "Anzahl",
+            ],
+            rows,
+        )
+        self.add(
+            "",
+            "_Antwortzeit: Erkennung vom Wortende bis zum Eingang des Worts, Übersetzung die "
+            "ganze Anfrage, Sprachsynthese bis zum ersten Ton. Kosten sind eine Schätzung, "
+            "verbindlich ist die Rechnung von Mistral._",
+            "",
+        )
+        per = [r for r in self.r["recordings"] if r.get("costs")]
+        if len(per) > 1:
+            self.table(
+                ["Aufnahme", "Kosten (geschätzt)"],
+                [[r["label"], fmt(r["costs"].get("total_eur"), "€", 4)] for r in per],
+            )
+            self.add("")
+
     def render(self) -> str:
         self.header()
         self.checks()
         self.target()
         self.overview()
+        self.cloud()
         self.passthrough()
         self.quality()
         self.breakdowns()

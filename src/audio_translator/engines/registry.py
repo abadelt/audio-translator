@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from audio_translator.config import EngineChoice, validation_issues
-from audio_translator.engines import cascade, fakes
+from audio_translator.engines import cascade, fakes, silero
 from audio_translator.engines.base import (
     EngineContext,
     LanguageChannelEngine,
@@ -17,6 +17,11 @@ from audio_translator.engines.base import (
     SynthesisEngine,
     TranslationEngine,
     VadEngine,
+)
+from audio_translator.engines.mistral import (
+    make_mistral_recognition,
+    make_mistral_synthesis,
+    make_mistral_translation,
 )
 from audio_translator.errors import ConfigError
 
@@ -31,16 +36,31 @@ CONTRACTS: dict[str, type] = {
 }
 
 REGISTRY: dict[str, dict[str, EngineFactory]] = {
-    "vad": {"fake": fakes.make_script_vad, "energy": fakes.make_energy_vad},
-    "recognition": {"fake": fakes.make_script_recognition},
-    "translation": {"fake": fakes.make_wordlist_translation},
-    "synthesis": {"fake": fakes.make_tone_synthesis},
+    "vad": {
+        "fake": fakes.make_script_vad,
+        "energy": fakes.make_energy_vad,
+        "silero": silero.make_silero_vad,
+    },
+    "recognition": {"fake": fakes.make_script_recognition, "mistral": make_mistral_recognition},
+    "translation": {"fake": fakes.make_wordlist_translation, "mistral": make_mistral_translation},
+    "synthesis": {"fake": fakes.make_tone_synthesis, "mistral": make_mistral_synthesis},
     "channel": {"cascade": cascade.make_cascade, "fake": fakes.make_fake_channel},
 }
 
+CLOUD_ENGINES: dict[str, set[str]] = {
+    "recognition": {"mistral"},
+    "translation": {"mistral"},
+    "synthesis": {"mistral"},
+}
+"""Engines that send audio or text to a cloud service (PROJ-6: notice, start check, costs)."""
+
+
+def is_cloud(stage: str, name: str) -> bool:
+    return name in CLOUD_ENGINES.get(stage, set())
+
 
 SIMULATED_CLOCK_ENGINES: dict[str, set[str]] = {
-    "vad": {"fake", "energy"},
+    "vad": {"fake", "energy", "silero"},
     "recognition": {"fake"},
     "translation": {"fake"},
     "synthesis": {"fake"},

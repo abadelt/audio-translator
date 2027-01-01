@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from audio_translator.replay import quality
+from audio_translator.replay import cloud, quality
 from audio_translator.replay.runconfig import PreparedRun, Recording
 from audio_translator.replay.stats import (
     SegmentRow,
@@ -253,6 +253,7 @@ def evaluate(
     rec_results: list[dict[str, Any]] = []
     rows_by: dict[str, list[SegmentRow]] = {}
     hyp_by: dict[str, str] = {}
+    times_by: dict[str, dict[str, list[float]]] = {}
     comet_on = cfg.comet and comet_scorer is not None
     for run in runs:
         rec = run.recording
@@ -271,6 +272,17 @@ def evaluate(
             "warnings": rec.warnings,
             "overview": None,
         }
+        if run.records_dir is not None:  # PROJ-6: costs and response times (AK-37)
+            costs = cloud.read_costs(run.records_dir)
+            times = cloud.read_stage_times(run.records_dir)
+            if costs is not None:
+                entry["costs"] = {
+                    "total_eur": costs.get("estimated_total_eur"),
+                    "stages_eur": costs.get("stages_eur", {}),
+                }
+            if times:
+                entry["stage_times"] = cloud.summarize_times(times)
+                times_by[rec.label] = times
         if run.status == "ok" and run.records_dir is not None:
             rows = read_lag_record(run.records_dir / "lag.csv")
             rows_by[rec.label] = rows
@@ -389,6 +401,18 @@ def evaluate(
         "channels": channels,
         "total": total,
     }
+    with_costs = [e for e in rec_results if e.get("costs")]
+    if with_costs or times_by:
+        stages: dict[str, float] = {}
+        for e in with_costs:
+            for stage, value in (e["costs"].get("stages_eur") or {}).items():
+                stages[stage] = stages.get(stage, 0.0) + float(value or 0.0)
+        results["cloud"] = {
+            "total_eur": round(sum(float(e["costs"].get("total_eur") or 0) for e in with_costs), 4),
+            "stages_eur": {k: round(v, 4) for k, v in sorted(stages.items())},
+            "estimate_eur": prep.cost_estimate,
+            "stage_times": cloud.summarize_times(cloud.combine(list(times_by.values()))),
+        }
 
     # checks
     limit_failures = check_limits(results, cfg.limits.model_dump())

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
 import logging
 import shutil
 from array import array
@@ -14,18 +16,21 @@ from typing import Any, Literal
 from audio_translator.audio import SAMPLE_RATE, AudioClip, AudioFrame
 from audio_translator.clock import SessionClock
 from audio_translator.config import STAGES, LoadedConfig
+from audio_translator.costs import BUDGET_REASON, BUDGET_STAGE, CostMeter
 from audio_translator.engines.base import (
     ChannelOutput,
+    ClosableEngine,
     EngineContext,
     LanguageChannelEngine,
     RecognitionEngine,
     RecognizedWord,
     Segment,
+    SpeechAwareRecognition,
     SpeechSpan,
     VadEngine,
 )
-from audio_translator.engines.cascade import call_stage, stage_observer
-from audio_translator.engines.registry import build_engine
+from audio_translator.engines.cascade import call_stage, stage_observer, stage_timer
+from audio_translator.engines.registry import build_engine, is_cloud
 from audio_translator.errors import ConfigError, InputLostError, StageError
 from audio_translator.inputs import AudioSource, DeviceSource, build_source
 from audio_translator.logs import SessionLog, add_file_handler
@@ -38,6 +43,7 @@ from audio_translator.passthrough import (
     notice_tone,
 )
 from audio_translator.records import SessionRecords, create_session_dir
+from audio_translator.replay.stats import percentile
 from audio_translator.segmentation import Cut, Segmenter
 
 Status = Literal["completed", "stopped", "aborted", "error"]
@@ -113,6 +119,8 @@ class _Event:
     stage: str
     reason: str
     automatic_return: bool
+    active: Callable[[], bool] | None = None
+    """Still valid when its turn comes? (e.g. the budget cap was raised meanwhile)"""
 
 
 @dataclass
@@ -247,6 +255,8 @@ class Session:
         clock: SessionClock,
         log: SessionLog,
         log_handler: object | None = None,
+        costs: CostMeter | None = None,
+        engines: list[object] | None = None,
     ) -> None:
         cfg = loaded.config
         self.config = cfg
@@ -307,6 +317,17 @@ class Session:
         self._wake = asyncio.Event()
         self.lags: list[tuple[float, float]] = []
         """(output start, Lag start to start) of every spoken Segment, as in lag.csv."""
+        # PROJ-6: costs, budget cap, response times, connections to close
+        self.costs = costs if costs is not None and costs.active else None
+        if self.costs is not None:
+            self.costs.on_reached = self._on_budget_reached
+            self.costs.on_extended = self._on_budget_extended
+        self.stage_times: dict[str, list[float]] = {}
+        self._engines = list(engines or [])
+        self._speech_aware = (
+            recognition if isinstance(recognition, SpeechAwareRecognition) else None
+        )
+        self._pump: asyncio.Task[None] | None = None
 
     @property
     def session_id(self) -> str:
@@ -364,8 +385,12 @@ class Session:
                 self.log.info("caught up with real time", frame_end_s=round(frame.end_s, 3))
                 behind = False
             speech = await self._detect_speech(frame)
+            aware = self._speech_aware
+            if aware is not None:
+                aware.observe_speech(frame, speech)
             words = self._after_switch(await self._recognize(frame))
-            for cut in self.segmenter.on_frame(frame.end_s, speech, words):
+            settled = aware.settled_until_s if aware is not None else None
+            for cut in self.segmenter.on_frame(frame.end_s, speech, words, settled):
                 self._dispatch(cut)
         self.log.info("input ended", input_end_s=round(self.input_end_s, 3))
         try:
@@ -560,11 +585,81 @@ class Session:
         self._queue.append(event)
         self._slot_added.set()
 
-    def trigger_passthrough(self, reason: str, stage: str = "external") -> None:
+    def trigger_passthrough(
+        self,
+        reason: str,
+        stage: str = "external",
+        active: Callable[[], bool] | None = None,
+    ) -> None:
         """Send the Language Channel into Passthrough from outside, without automatic return
         (AK-20; e.g. the budget cap of PROJ-6). Segments already waiting are played first."""
         self.log.info("passthrough requested", stage=stage, reason=reason)
-        self._add_event(_Event(stage, reason, automatic_return=False))
+        self._add_event(_Event(stage, reason, automatic_return=False, active=active))
+
+    def start_in_passthrough(self, stage: str, reason: str) -> None:
+        """ "Start with original audio" (PROJ-6, AK-18): Passthrough from the start, with
+        notice tone and cause; the translation returns by itself (AK-19, PROJ-3 rules)."""
+        self.log.info("session starts with the original audio", stage=stage, reason=reason)
+        self._add_event(_Event(stage, reason, automatic_return=True))
+
+    def lift_external(self, stage: str, reason: str) -> bool:
+        """A reason without automatic return no longer applies (PROJ-6, AK-30).
+
+        The translation then returns by the rules of PROJ-3, unless another such reason or
+        the Operator's "Play original audio" still holds the Passthrough (EC-7).
+        """
+        if (stage, reason) not in self._external:
+            return False
+        self._external.remove((stage, reason))
+        now = self.clock.now()
+        self.log.info("passthrough reason lifted", stage=stage, reason=reason, at_s=round(now, 3))
+        period = self._period
+        if period is not None and not self._external and not self._operator_hold:
+            period.automatic_return = True
+            period.resume_from_s = now
+            self._streak = 0
+            self.records.update_period()
+        return True
+
+    # --- PROJ-6: budget cap ------------------------------------------------------------------
+
+    def _on_budget_reached(self) -> None:
+        costs = self.costs
+        assert costs is not None
+        self.log.warning(
+            "budget cap reached",
+            spent_eur=round(costs.total_eur, 4),
+            cap_eur=costs.cap_eur,
+        )
+        self.records.write_info(costs=costs.record())
+        self.trigger_passthrough(BUDGET_REASON, BUDGET_STAGE, active=lambda: not costs.allow())
+
+    def _on_budget_extended(self) -> None:
+        costs = self.costs
+        assert costs is not None
+        self.log.info(
+            "budget cap raised", cap_eur=costs.cap_eur, spent_eur=round(costs.total_eur, 4)
+        )
+        self.records.write_info(costs=costs.record())
+        if costs.allow():
+            self.lift_external(BUDGET_STAGE, BUDGET_REASON)
+
+    def _time_stage(self, stage: str, seconds: float) -> None:
+        values = self.stage_times.setdefault(stage, [])
+        values.append(seconds)
+        if len(values) > 20_000:  # very long Sessions: keep the memory flat
+            del values[:10_000]
+
+    def stage_time_summary(self) -> dict[str, dict[str, float | int]]:
+        out: dict[str, dict[str, float | int]] = {}
+        for stage, values in sorted(self.stage_times.items()):
+            if values:
+                out[stage] = {
+                    "count": len(values),
+                    "median_s": round(percentile(values, 50), 3),
+                    "p95_s": round(percentile(values, 95), 3),
+                }
+        return out
 
     async def _simulated_trigger(self, at_s: float, reason: str) -> None:
         await self.clock.sleep_until(at_s)
@@ -665,19 +760,90 @@ class Session:
                 await self._speak(entry.segment, result)
 
     async def _speak(self, segment: Segment, result: ChannelOutput) -> None:
+        if result.skipped:  # PROJ-6, EC-4: nothing to say, not a failure
+            self.records.write_skipped(segment)
+            self._next_play += 1
+            self.log.info("segment skipped", segment=segment.index, reason="nothing to say")
+            return
         start = self.clock.now()
+        if result.stream is not None:
+            await self._speak_stream(segment, result, start)
+            return
         self.records.write_spoken(segment, result.text, start)
         self.lags.append((start, start - segment.start_s))
         self._next_play += 1
+        self._log_spoken(segment, start, result.audio.duration_s)
+        await self._play(result.audio, start)
+
+    def _log_spoken(self, segment: Segment, start: float, duration: float) -> None:
         self.log.info(
             "segment spoken",
             segment=segment.index,
             output_start_s=round(start, 3),
             lag_start_s=round(start - segment.start_s, 3),
             lag_end_s=round(start - segment.end_s, 3),
-            duration_s=round(result.audio.duration_s, 3),
+            duration_s=round(duration, 3),
         )
-        await self._play(result.audio, start)
+
+    async def _speak_stream(self, segment: Segment, result: ChannelOutput, start: float) -> None:
+        """Play from the first tone on while the rest arrives (PROJ-6, AK-46).
+
+        Pieces follow each other without a gap as long as they come in time. If the stream
+        breaks off or stalls longer than the stage time limit, the part already played stays,
+        the Segment counts as failed and is not repeated, then Passthrough (EC-5).
+        """
+        assert result.stream is not None
+        queue: asyncio.Queue[AudioClip | StageError | None] = asyncio.Queue()
+        stream = result.stream
+
+        async def pump() -> None:
+            try:
+                async for piece in stream:
+                    queue.put_nowait(piece)
+            except StageError as exc:
+                queue.put_nowait(exc)
+            except Exception as exc:
+                queue.put_nowait(StageError("synthesis", f"{type(exc).__name__}: {exc}"))
+            finally:
+                queue.put_nowait(None)
+
+        self._pump = asyncio.create_task(pump(), name="speech-stream")
+        self._next_play += 1
+        pos = start
+        played = 0.0
+        failure: StageError | None = None
+        piece: AudioClip | StageError | None = result.audio
+        try:
+            while piece is not None:
+                if isinstance(piece, StageError):
+                    failure = piece
+                    break
+                pos = max(pos, self.clock.now())  # a late piece: a short gap, never overlap
+                await self._play(piece, pos)
+                pos += piece.duration_s
+                played += piece.duration_s
+                if self._interrupt:
+                    break  # "Play original audio" (AK-53)
+                piece = await queue.get()
+        finally:
+            if not self._pump.done():
+                self._pump.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await self._pump
+            self._pump = None
+        if failure is None:
+            self.records.write_spoken(segment, result.text, start)
+            self.lags.append((start, start - segment.start_s))
+            self._log_spoken(segment, start, played)
+            return
+        self.records.write_failed(segment, failure.stage, failure.reason)
+        self.log.warning(
+            "speech broke off",
+            segment=segment.index,
+            played_s=round(played, 3),
+            reason=failure.reason,
+        )
+        self._enter(failure.stage, failure.reason, segment.index, True)
 
     # --- Passthrough (PROJ-3) -------------------------------------------------------------
 
@@ -716,6 +882,8 @@ class Session:
                 self.log.warning("passthrough observer failed", error=_describe(exc))
 
     def _on_event(self, event: _Event) -> None:
+        if event.active is not None and not event.active():
+            return  # e.g. the budget cap was raised before its turn came
         if not event.automatic_return and (event.stage, event.reason) not in self._external:
             self._external.append((event.stage, event.reason))
         if self._original is not None:
@@ -744,7 +912,7 @@ class Session:
             pass  # AK-11: the backlog is dropped; AK-20, AK-54: no return; AK-55
         elif isinstance(result, StageError) or entry.recognition_failing:
             self._streak = 0
-        elif entry.segment.words:  # EC-8: a Segment without words is neutral
+        elif entry.segment.words and not result.skipped:  # EC-8, EC-4: neutral
             self._streak += 1
             if self._streak >= self.recover_after:
                 await self._recover(entry.segment, result)
@@ -790,6 +958,7 @@ class Session:
     async def run(self, stop: asyncio.Event) -> SessionOutcome:
         self.clock.start()
         stage_observer.set(self._observe_stage)
+        stage_timer.set(self._time_stage)
         self.log.info(
             "session started",
             source_language=self.config.session.source_language,
@@ -838,10 +1007,13 @@ class Session:
                 tasks.append(self._stream.task)
             if self._original is not None:
                 tasks.append(self._original.task)
+            if self._pump is not None:
+                tasks.append(self._pump)
             for t in tasks:
                 t.cancel()
             if not aborted:
                 await asyncio.gather(*tasks, return_exceptions=True)
+                await self.close_engines()
             error = self._finish(status, error)
         if error is not None and status != "error":
             status = "error"
@@ -858,6 +1030,9 @@ class Session:
             passthrough_periods=len(self.records.periods),
             passthrough_total_s=round(sum(p.duration_s for p in self.records.periods), 3),
         )
+
+    async def close_engines(self) -> None:
+        await close_engines(self._engines)
 
     def _finish(self, status: Status, error: str | None) -> str | None:
         now = self.clock.now()
@@ -885,7 +1060,15 @@ class Session:
                         self.records.write_failed(entry.segment, result.stage, result.reason)
                     else:
                         self.records.write_failed(entry.segment, "session", reason)
+            extra: dict[str, Any] = {}
+            if self.costs is not None:
+                extra["costs"] = self.costs.record()
+            if self.stage_times:
+                extra["stage_times"] = self.stage_time_summary()
+                raw = {k: [round(v, 4) for v in vs] for k, vs in self.stage_times.items()}
+                (self.records.path / "stage-times.json").write_text(json.dumps(raw) + "\n", "utf-8")
             self.records.write_info(
+                **extra,
                 status=status,
                 error=error,
                 ended_at_s=round(end_s, 3),
@@ -917,6 +1100,17 @@ class Session:
         return error
 
 
+async def close_engines(engines: list[object]) -> None:
+    """Close the connections of cloud engines (each at most 2 s, errors ignored)."""
+    seen: set[int] = set()
+    for engine in engines:
+        if id(engine) in seen or not isinstance(engine, ClosableEngine):
+            continue
+        seen.add(id(engine))
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(engine.aclose(), 2.0)
+
+
 def _describe(exc: BaseException | None) -> str:
     if isinstance(exc, InputLostError):
         return f"audio input lost: {exc}"
@@ -935,6 +1129,9 @@ class SessionParts:
     stages: dict[str, object]
     speaker: int | str | None
     simulated: bool
+    costs: CostMeter | None = None
+    cloud: bool = False
+    """Some engine sends audio or text to a cloud service (PROJ-6)."""
 
 
 def build_session_parts(
@@ -966,6 +1163,7 @@ def build_session_parts(
 
     script = cfg.engines.recognition.options.get("script")
     stages: dict[str, object] = {}
+    costs = CostMeter(cfg.budget.cap_eur, now=clock.now)
     for stage in ("recognition", "vad", "translation", "synthesis", "channel"):
         assert stage in STAGES
         if stage == "channel" and issues:
@@ -981,6 +1179,7 @@ def build_session_parts(
             log=log,
             script_path=loaded.resolve(Path(script)) if isinstance(script, str) else None,
             stages=stages,
+            costs=costs,
         )
         try:
             stages[stage] = build_engine(stage, getattr(cfg.engines, stage), ctx)
@@ -995,7 +1194,10 @@ def build_session_parts(
     if issues:
         raise ConfigError.many(issues)
     assert source is not None
-    return SessionParts(clock, log, source, stages, speaker, simulated)
+    cloud = any(is_cloud(st, getattr(cfg.engines, st).engine) for st in STAGES)
+    return SessionParts(
+        clock, log, source, stages, speaker, simulated, costs if costs.active else None, cloud
+    )
 
 
 def prepare_session(
@@ -1005,10 +1207,15 @@ def prepare_session(
     simulated_clock: bool | None = None,
     log: SessionLog | None = None,
     extra_sinks: list[OutputSink] | None = None,
+    parts: SessionParts | None = None,
 ) -> Session:
-    """Validate everything, then create the Records. Raises ConfigError before creating files."""
+    """Validate everything, then create the Records. Raises ConfigError before creating files.
+
+    ``parts``: already built (and checked, PROJ-6) input and engines.
+    """
     cfg = loaded.config
-    parts = build_session_parts(loaded, simulated_clock=simulated_clock, log=log)
+    if parts is None:
+        parts = build_session_parts(loaded, simulated_clock=simulated_clock, log=log)
     log, source, stages, speaker = parts.log, parts.source, parts.stages, parts.speaker
     simulated = parts.simulated
 
@@ -1024,6 +1231,7 @@ def prepare_session(
                 "input": source.name,
                 "clock": "simulated" if simulated else "realtime",
                 "seed": cfg.session.seed,
+                **({"cloud": True, "budget_cap_eur": cfg.budget.cap_eur} if parts.cloud else {}),
             },
         )
         handler = add_file_handler(log.logger, path / "session.log")
@@ -1055,4 +1263,6 @@ def prepare_session(
         clock=parts.clock,
         log=log,
         log_handler=handler,
+        costs=parts.costs,
+        engines=list(stages.values()),
     )

@@ -109,6 +109,7 @@ class SessionRecords:
         self.ok = 0
         self.failed = 0
         self.passthrough = 0
+        self.skipped = 0
         self.periods: list[PassthroughPeriod] = []
         self.switches: list[dict[str, Any]] = []
         """Source Language switches by the Operator (PROJ-5, AK-34)."""
@@ -179,6 +180,26 @@ class SessionRecords:
         )
         self._lag_file.flush()
         self.failed += 1
+
+    def write_skipped(self, segment: Segment) -> None:
+        """A Segment with nothing to say (only filler words, PROJ-6 EC-4): not a failure."""
+        self._write_line(self._translation, f"{segment.index:04d} {_span(segment)} (skipped)")
+        self._lag.writerow(
+            [
+                segment.index,
+                f"{segment.start_s:.3f}",
+                f"{segment.end_s:.3f}",
+                segment.cut_reason,
+                "",
+                "",
+                "",
+                "skipped",
+                "",
+                "nothing to say",
+            ]
+        )
+        self._lag_file.flush()
+        self.skipped += 1
 
     def write_passthrough(self, segment: Segment, stage: str, reason: str) -> None:
         """A Segment of a Passthrough period: not spoken; stage and reason of the trigger."""

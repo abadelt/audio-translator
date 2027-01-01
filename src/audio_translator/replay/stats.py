@@ -107,8 +107,9 @@ def overview(rows: Iterable[SegmentRow]) -> dict[str, Any]:
     rows = list(rows)
     ok = [r for r in rows if r.ok]
     passthrough = sum(r.passthrough for r in rows)
-    failed = len(rows) - len(ok) - passthrough
-    return {
+    skipped = sum(r.status == "skipped" for r in rows)  # PROJ-6, EC-4: only filler words
+    failed = len(rows) - len(ok) - passthrough - skipped
+    out: dict[str, Any] = {
         "segments": len(rows),
         "ok": len(ok),
         "failed": failed,
@@ -117,6 +118,9 @@ def overview(rows: Iterable[SegmentRow]) -> dict[str, Any]:
         "lag_start": lag_summary([r.lag_start_s for r in ok if r.lag_start_s is not None]),
         "lag_end": lag_summary([r.lag_end_s for r in ok if r.lag_end_s is not None]),
     }
+    if skipped:
+        out["skipped"] = skipped
+    return out
 
 
 def by_cut_reason(rows: Sequence[SegmentRow]) -> dict[str, dict[str, Any]]:

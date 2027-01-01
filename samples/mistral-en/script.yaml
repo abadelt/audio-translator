@@ -1,0 +1,11 @@
+# Words of speech-en.wav for the simulated Mistral service (tests, development).
+language: en
+words:
+  - [0.800, 1.020, "Good"]
+  - [1.040, 1.400, "morning,"]
+  - [1.570, 1.760, "and"]
+  - [1.780, 2.140, "welcome."]
+  - [3.968, 4.188, "Good"]
+  - [4.208, 4.568, "morning,"]
+  - [4.738, 4.928, "and"]
+  - [4.948, 5.308, "welcome."]

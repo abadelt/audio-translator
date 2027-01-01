@@ -53,4 +53,6 @@ keine (the factory only offers `nextjs` and `supabase`; the conventions are belo
 | `AT_WIFI_SSID` / `AT_WIFI_PASSWORD` / `AT_WIFI_SECURITY` | Guest Wi-Fi on the QR page (PROJ-5) |
 | `AT_OPERATOR_REMOTE` | `1`: Operator view also from other devices (PROJ-5, default off) |
 | `AT_SIMULATED_DEVICES` | YAML file with simulated recording devices for tests (PROJ-5) |
-| Cloud engine keys (e.g. `MISTRAL_API_KEY`) | Named in the feature that adds each engine (PROJ-6) |
+| `MISTRAL_API_KEY` | Key for the Mistral engines (PROJ-6); only from the environment, never logged |
+| `AT_MISTRAL_ENDPOINT` | Tests/development only: address of the simulated Mistral service on this machine (PROJ-6; other addresses are refused) |
+| `AT_REPLAY_SPENDING` | File with the monthly replay spending (PROJ-6, default `~/.audio-translator/replay-spending.json`) |

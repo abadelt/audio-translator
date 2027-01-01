@@ -3,7 +3,8 @@
 Listeners scan a QR code and hear the Language Channel on their phone, without an app or a
 login. One machine at the venue runs the LiveKit server and the web app (`audio-translator`);
 the Operator starts, watches and stops the Session in the browser on that machine. Phones reach
-it over the venue Wi-Fi with plain HTTP. Nothing needs the internet.
+it over the venue Wi-Fi with plain HTTP. Nothing needs the internet, except Sessions with the
+Mistral cloud engines (section 1a).
 
 ```
 phones ──Wi-Fi──► venue network ──► this machine
@@ -45,6 +46,36 @@ phones ──Wi-Fi──► venue network ──► this machine
    `AT_WIFI_PASSWORD` (and `AT_WIFI_SECURITY`: `WPA`, `WEP` or `nopass`).
 5. **Install and build** (once): `uv sync` (with a microphone or mixing desk:
    `uv sync --extra audio`), `npm --prefix frontend ci`, `npm --prefix frontend run build`.
+
+## 1a. Mistral cloud engines (PROJ-6, only for configs with `engine: mistral`)
+
+With the Mistral engines the speech of the Speaker (audio) and its text go to Mistral at the EU
+address `https://api.eu.mistral.ai` for recognition, translation and speech synthesis. The
+machine needs internet. Before the first event:
+
+1. **Account for business use.** Create a Mistral account (console.mistral.ai) for your
+   organisation, with the terms for business use (not a private account), and a workspace
+   for the event.
+2. **Turn off training.** In the console (Admin → Privacy / "Data sharing"), switch off that
+   Mistral may use inputs and outputs to train its models.
+3. **Monthly spending limit.** Set a monthly spending limit for the workspace (Billing →
+   Limits), e.g. 50 €. The app also stops each Session at its own budget cap
+   (`budget.cap_eur`, default 10 €, see [`config/README.md`](../config/README.md)), but only
+   the limit in the console protects the bill.
+4. **Set the key.** Create an API key for the workspace and put it into `.env` as
+   `MISTRAL_API_KEY=...` (never commit it, never put it into a config). The app reads it only
+   from the environment; it never appears in logs, records or the Operator view. Load `.env`
+   before starting the app (`set -a; . ./.env; set +a`).
+5. **Inform the Speaker.** Tell the Speaker before the event that their talk (voice and text)
+   is processed by Mistral in the EU while it runs. The Operator view says so too when such a
+   config is chosen ("Audio and text are sent to Mistral (EU) for processing").
+
+At the start of a Session every Mistral service is checked (at most 10 s). If the key, the
+credit, a model or a voice is not right, nothing starts and the view names service, cause and
+remedy. If Mistral or the internet cannot be reached, the view offers **Try again** and **Start
+with original audio** (Passthrough: Listeners hear the Speaker; translation starts as soon as
+Mistral answers). The **Cost** tile shows the estimated costs of the Session; at the cap the
+Session switches to the original audio until you click **Continue for another €10**.
 
 ## 2. Start LiveKit
 
@@ -217,3 +248,6 @@ of phones: do not keep it after the event.
 - [ ] iPhone (Safari) and Android (Chrome): scan, choose the language, "Start listening", hear it
       on headphones; lock the screen for some minutes, audio goes on
 - [ ] Load test passed
+- [ ] With Mistral engines: `MISTRAL_API_KEY` set, training off and monthly spending limit set in
+      the console, Speaker informed; the start check passes (no "Checking Mistral…" message
+      left, Cost tile shows 0.00 €)

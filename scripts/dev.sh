@@ -19,6 +19,12 @@
 #   missing-device.yaml    names a device that is not connected
 #   broken.yaml            invalid (listed with field and reason)
 #   livekit.yaml           no "session" section: not listed
+#   mistral-de-en.yaml     Mistral engines (PROJ-6), German speech → English (ends by itself)
+#   mistral-en-de.yaml     Mistral engines, English speech → German
+#   mistral-budget-de-en.yaml  Mistral engines with a tiny budget cap (0.002 €): reaches the cap
+#   mistral-talk-de-en.yaml    Mistral engines on the 90-minute talk (words from its script)
+# Without MISTRAL_API_KEY the Mistral configs use the simulated Mistral service
+# (docs/mistral.md), started here on MISTRAL_SIM_PORT (default 8790, control port +1).
 # Settings via environment (see .env.example): PORT, LIVEKIT_PORT (default 7880; an already
 # running server is used), OPERATOR_PASSWORD, SESSION_SECRET, AT_OPERATOR_REMOTE, HOST.
 set -euo pipefail
@@ -32,8 +38,10 @@ CONFIGS="$DIR/configs"
 mkdir -p "$DIR" "$CONFIGS"
 
 LK_PID=""
+SIM_PID=""
 cleanup() {
   if [ -n "$LK_PID" ]; then kill "$LK_PID" 2>/dev/null || true; fi
+  if [ -n "$SIM_PID" ]; then kill "$SIM_PID" 2>/dev/null || true; fi
 }
 trap cleanup EXIT
 
@@ -143,6 +151,45 @@ $(engines "$ROOT/samples/demo-de/script.yaml")
 YAML
 
 cp "$ROOT/config/livekit-venue.yaml" "$CONFIGS/livekit.yaml"
+
+mistral() {
+  local src="$1" dst="$2" audio="$3" cap="${4:-10}"
+  cat <<YAML
+session: {source_language: $src, target_language: $dst, seed: 42}
+input: {type: file, path: $audio}
+timeouts: {stage_timeout_s: 4.0, channel_timeout_s: 6.0}
+budget: {cap_eur: $cap}
+records: {dir: $DIR/sessions}
+engines:
+  vad: {engine: silero}
+  recognition: {engine: mistral}
+  translation: {engine: mistral}
+  synthesis: {engine: mistral}
+listeners: {enabled: true}
+YAML
+}
+{ echo "# Mistral engines (PROJ-6): German speech → English"
+  mistral de en "$ROOT/samples/mistral-de/speech-de.wav"; } >"$CONFIGS/mistral-de-en.yaml"
+{ echo "# Mistral engines (PROJ-6): English speech → German"
+  mistral en de "$ROOT/samples/mistral-en/speech-en.wav"; } >"$CONFIGS/mistral-en-de.yaml"
+{ echo "# Mistral engines with a tiny budget cap: Passthrough \"Budget cap reached\", then continue"
+  mistral de en "$TALK/audio.wav" 0.002; } >"$CONFIGS/mistral-budget-de-en.yaml"
+{ echo "# Mistral engines on the 90-minute talk"
+  mistral de en "$TALK/audio.wav"; } >"$CONFIGS/mistral-talk-de-en.yaml"
+
+if [ -z "${MISTRAL_API_KEY:-}" ]; then
+  SIM_PORT="${MISTRAL_SIM_PORT:-8790}"
+  uv run --frozen audio-translator mistral-sim --port "$SIM_PORT" --control-port "$((SIM_PORT + 1))" \
+    --track "de=$TALK/audio.wav,$TALK/script.yaml" --wordlist "$ROOT/replay/long-talk/wordlist-de-en.yaml" \
+    >"$DIR/mistral-sim.log" 2>&1 &
+  SIM_PID=$!
+  for _ in $(seq 1 100); do
+    curl -fsS -m 1 "http://127.0.0.1:$((SIM_PORT + 1))/_sim/state" >/dev/null 2>&1 && break
+    sleep 0.1
+  done
+  export AT_MISTRAL_ENDPOINT="http://127.0.0.1:$SIM_PORT" MISTRAL_API_KEY=sim-key
+  echo "Simulated Mistral service on port $SIM_PORT (faults: port $((SIM_PORT + 1)), docs/mistral.md)."
+fi
 
 export LIVEKIT_URL="ws://localhost:$LIVEKIT_PORT" LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=secret
 export OPERATOR_PASSWORD="${OPERATOR_PASSWORD:-operator-dev-password}"

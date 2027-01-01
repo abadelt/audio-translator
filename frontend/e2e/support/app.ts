@@ -34,29 +34,33 @@ export class AppStack {
   dir = ''
   output = ''
 
-  static async start(env: Record<string, string> = {}): Promise<AppStack> {
+  /** ``configs``: more Session configs (file name → YAML; ``{records}`` is the records folder). */
+  static async start(env: Record<string, string> = {}, configs: Record<string, string> = {}): Promise<AppStack> {
     const app = new AppStack()
     await app.livekit.start()
     const port = await freePort()
     app.dir = mkdtempSync(join(tmpdir(), 'at-e2e-app-'))
-    const configs = join(app.dir, 'configs')
+    const configDir = join(app.dir, 'configs')
     const records = join(app.dir, 'records')
-    mkdirSync(configs)
+    mkdirSync(configDir)
+    for (const [name, text] of Object.entries(configs)) {
+      writeFileSync(join(configDir, name), text.replaceAll('{records}', JSON.stringify(records)))
+    }
     const wav = JSON.stringify(join(REPO, 'samples/demo-de/audio.wav'))
-    writeFileSync(join(configs, 'talk.yaml'), sessionConfig('talk', records, 'listeners: {enabled: true}'))
+    writeFileSync(join(configDir, 'talk.yaml'), sessionConfig('talk', records, 'listeners: {enabled: true}'))
     writeFileSync(
-      join(configs, 'microphone.yaml'),
+      join(configDir, 'microphone.yaml'),
       sessionConfig('microphone', records, 'listeners: {enabled: true}').replace(
         /input: .*/,
         'input: {type: device, device: Demo microphone}',
       ),
     )
     writeFileSync(
-      join(configs, 'mixer.yaml'),
+      join(configDir, 'mixer.yaml'),
       sessionConfig('mixer', records).replace(/input: .*/, 'input: {type: device, device: USB Mixer}'),
     )
-    writeFileSync(join(configs, 'broken.yaml'), 'session: {source_language: de, target_language: de}\n')
-    writeFileSync(join(configs, 'livekit.yaml'), 'port: 7880\n')
+    writeFileSync(join(configDir, 'broken.yaml'), 'session: {source_language: de, target_language: de}\n')
+    writeFileSync(join(configDir, 'livekit.yaml'), 'port: 7880\n')
     const devices = join(app.dir, 'devices.yaml')
     writeFileSync(
       devices,
@@ -73,7 +77,7 @@ export class AppStack {
         ...app.livekit.env(),
         PORT: String(port),
         AT_ADDRESS: 'localhost',
-        AT_CONFIG_DIR: configs,
+        AT_CONFIG_DIR: configDir,
         AT_SIMULATED_DEVICES: devices,
         OPERATOR_PASSWORD: PASSWORD,
         SESSION_SECRET: 'e2e-secret-for-the-login-cookie',

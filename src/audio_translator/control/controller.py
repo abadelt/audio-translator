@@ -31,6 +31,7 @@ from audio_translator.control.health import (
 from audio_translator.control.preview import LevelPreview, PreviewTarget
 from audio_translator.control.settings import AppSettings
 from audio_translator.devices import device_connected, list_input_devices, simulated_devices_path
+from audio_translator.engines.check import CheckResult, check_engines
 from audio_translator.errors import ConfigError
 from audio_translator.listeners.network import Candidate
 from audio_translator.listeners.preflight import (
@@ -44,7 +45,14 @@ from audio_translator.listeners.publisher import LiveKitSink, Publisher
 from audio_translator.listeners.web import ListenerInfo, ListenerState, QrTarget
 from audio_translator.logs import SessionLog
 from audio_translator.replay.stats import percentile
-from audio_translator.session import Session, SessionOutcome, prepare_session
+from audio_translator.session import (
+    Session,
+    SessionOutcome,
+    SessionParts,
+    build_session_parts,
+    close_engines,
+    prepare_session,
+)
 
 Phase = Literal["idle", "starting", "running", "stopping", "ended"]
 CONFIG_INPUT = "config"
@@ -64,11 +72,17 @@ class ControlError(Exception):
 class StartError:
     message: str
     issues: list[tuple[str, str]] = field(default_factory=list)
+    problems: list[dict[str, Any]] = field(default_factory=list)
+    """Services that are not ready (PROJ-6): service, cause, remedy, kind."""
+    offline: bool = False
+    """Only unreachable services: "Try again" and "Start with original audio" (AK-17)."""
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "message": self.message,
             "issues": [{"field": f, "reason": r} for f, r in self.issues],
+            "problems": list(self.problems),
+            "offline": self.offline,
         }
 
 
@@ -106,11 +120,17 @@ class Controller:
         self.current: Running | None = None
         self.summary: dict[str, Any] | None = None
         self.start_error: StartError | None = None
+        self.checking = False
+        """The start check of the cloud services runs (PROJ-6, AK-15)."""
+        self._offline: tuple[str, str] | None = None
+        """(stage, cause) of the last start check that found no connection (AK-18)."""
         self.preview = LevelPreview()
         self._reloading = 0
         self._reload_level: dict[str, Any] | None = None
         self._lock = asyncio.Lock()
         self._stop_requested = False
+        self._stop_check: asyncio.Event | None = None
+        """Set by "Stop" while the start check runs: ends the check at once (EC-11)."""
         self._listener_state: ListenerState = "waiting"
         self._listener_info: ListenerInfo | None = None
         self.version = 0
@@ -306,6 +326,18 @@ class Controller:
             raise ControlError("The original audio was not switched on by hand.")
         self._changed()
 
+    def extend_budget(self, seen_cap_eur: float | None) -> None:
+        """ "Continue for another €10" (PROJ-6, AK-30, EC-10)."""
+        session = self._running_session()
+        costs = session.costs
+        if costs is None:
+            raise ControlError("This Session has no cloud engines.")
+        if costs.allow():
+            raise ControlError("The budget cap is not reached.")
+        if not costs.extend(seen_cap_eur):
+            raise ControlError("The budget cap was already raised.")
+        self._changed()
+
     def _running_session(self) -> Session:
         if self.current is None or self.phase != "running":
             raise ControlError("No Session is running.")
@@ -313,17 +345,29 @@ class Controller:
 
     # --- start and stop ------------------------------------------------------------------
 
-    async def start(self) -> None:
-        """AK-24/25; EC-1: a second start while one runs just shows the running Session."""
+    async def start(self, original: bool = False) -> None:
+        """AK-24/25; EC-1: a second start while one runs just shows the running Session.
+
+        ``original``: "Start with original audio" after the start check found no connection
+        (PROJ-6, AK-18): no check, Passthrough from the start with its cause.
+        """
         async with self._lock:
             if not self._idle():
                 return
+            offline = self._offline if original else None
+            if original and offline is None:
+                raise ControlError("Start with original audio is only offered without connection.")
             self.phase = "starting"
             self.start_error = None
             self._stop_requested = False
             self._changed()
         try:
-            await asyncio.wait_for(self._start(), START_TIMEOUT_S + 30)
+            await asyncio.wait_for(self._start(offline), START_TIMEOUT_S + 30)
+        except StartCancelled:
+            # EC-11: Stop during the check ends it at once, back to the start state.
+            self.start_error = None
+            self.phase = "ended" if self.summary else "idle"
+            self.log.info("session start cancelled from the operator view")
         except StartFailed as exc:
             self.start_error = exc.error
             self.phase = "ended" if self.summary else "idle"
@@ -333,12 +377,45 @@ class Controller:
             self.phase = "ended" if self.summary else "idle"
             self.log.error("session not started", reason=f"{type(exc).__name__}: {exc}")
         finally:
+            self.checking = False
             self._changed()
         phase: Phase = self.phase  # changed by _start (mypy narrows the attribute)
         if phase == "running" and self._stop_requested:
             self.stop()  # EC-10
 
-    async def _start(self) -> None:
+    async def _check(self, parts: SessionParts) -> None:
+        """PROJ-6: check the cloud services before anything is started or written."""
+        if self._stop_requested:
+            raise StartCancelled()
+        self.checking = True
+        stop = self._stop_check = asyncio.Event()
+        self._changed()
+        check = asyncio.create_task(check_engines(parts.stages), name="start check")
+        stopped = asyncio.create_task(stop.wait(), name="start check stop")
+        try:
+            await asyncio.wait({check, stopped}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            self._stop_check = None
+            for task in (check, stopped):
+                task.cancel()
+            await asyncio.gather(check, stopped, return_exceptions=True)
+            self.checking = False
+            self._changed()
+        if self._stop_requested or check.cancelled():
+            raise StartCancelled()
+        result: CheckResult = check.result()
+        if result.ok:
+            self._offline = None
+            return
+        stage, first = result.first()
+        self._offline = (stage, first.cause) if result.unreachable else None
+        for st, problem in result.problems:
+            self.log.warning("start check failed", stage=st, cause=problem.cause, kind=problem.kind)
+        raise StartFailed(
+            StartError(result.message(), problems=result.as_list(), offline=result.unreachable)
+        )
+
+    async def _start(self, offline: tuple[str, str] | None = None) -> None:
         await self.preview.stop()
         entry = self._entry()
         if entry is None:
@@ -378,8 +455,21 @@ class Controller:
         publisher: Publisher | None = None
         info: ListenerInfo | None = None
         channel = loaded.config.session.target_language
-        if loaded.config.listeners.enabled:
-            publisher, info = await self._connect_delivery(channel, log)
+        try:
+            parts = await asyncio.to_thread(
+                build_session_parts, loaded, simulated_clock=False, log=log
+            )
+        except ConfigError as exc:
+            raise StartFailed(StartError("The config is invalid.", exc.issues)) from None
+        engines = list(parts.stages.values())
+        try:
+            if parts.cloud and offline is None:
+                await self._check(parts)  # "Stop" during the check cancels the start (EC-11)
+            if loaded.config.listeners.enabled:
+                publisher, info = await self._connect_delivery(channel, log)
+        except BaseException:
+            await close_engines(engines)
+            raise
         try:
             session = await asyncio.to_thread(
                 prepare_session,
@@ -387,15 +477,22 @@ class Controller:
                 simulated_clock=False,
                 log=log,
                 extra_sinks=[LiveKitSink(publisher.feeds[channel])] if publisher else None,
+                parts=parts,
             )
         except ConfigError as exc:
+            await close_engines(engines)
             if publisher is not None:
                 await publisher.close()
             raise StartFailed(StartError("The config is invalid.", exc.issues)) from None
         except BaseException:
+            await close_engines(engines)
             if publisher is not None:
                 await publisher.close()
             raise
+        if offline is not None:
+            session.start_in_passthrough(*offline)  # AK-18
+            session.records.write_info(started_with_original=True, start_cause=offline[1])
+            self._offline = None
         if choice != CONFIG_INPUT:
             session.records.write_info(input_override=input_label)
         stages = {s: StageHealth() for s in STAGES}
@@ -515,6 +612,8 @@ class Controller:
         """AK-26 (the confirmation is in the page); EC-10 while starting."""
         if self.phase == "starting":
             self._stop_requested = True
+            if self._stop_check is not None:
+                self._stop_check.set()
             return
         if self.current is None or self.phase != "running":
             raise ControlError("No Session is running.")
@@ -561,6 +660,7 @@ class Controller:
                 "language": self.selection.language,
             },
             "start_error": self.start_error.as_dict() if self.start_error else None,
+            "checking": self.checking,
             "summary": self.summary,
             "listener_url": self.listener_url,
             "qr_url": self.qr_url,
@@ -575,6 +675,8 @@ class Controller:
                 "languages": [cfg.source_language, cfg.target_language],
                 "source_language": cfg.source_language,
                 "target_language": cfg.target_language,
+                "cloud": entry.cloud,
+                "budget_eur": entry.budget_eur,
             }
         else:
             out["selected"] = None
@@ -582,6 +684,10 @@ class Controller:
         if current is not None and self.phase in ("running", "stopping"):
             out["session"] = session_state(current)
         return out
+
+
+class StartCancelled(Exception):
+    """The operator stopped the start during the start check (EC-11): no message."""
 
 
 class StartFailed(Exception):
@@ -615,6 +721,7 @@ def session_state(current: Running) -> dict[str, Any]:
         "stages": {name: health.state() for name, health in current.stages.items()},
         "delivery": delivery,
         "channel": channel,
+        "costs": session.costs.state() if session.costs is not None else None,
     }
 
 
@@ -651,4 +758,5 @@ def summarize(current: Running, outcome: SessionOutcome | None) -> dict[str, Any
         "lag_median_s": round(percentile(lags, 50), 3) if lags else None,
         "lag_p95_s": round(percentile(lags, 95), 3) if lags else None,
         "records": str(session.records.path),
+        "costs": session.costs.record() if session.costs is not None else None,
     }

@@ -22,9 +22,9 @@ from audio_translator.clock import loop_factory
 from audio_translator.config import parse_config
 from audio_translator.errors import ConfigError
 from audio_translator.logs import LOGGER_NAME, JsonFormatter, SessionLog
-from audio_translator.replay import quality
+from audio_translator.replay import cloud, quality
 from audio_translator.replay.evaluate import RecordingRun, evaluate
-from audio_translator.replay.report import fmt_duration, render_report
+from audio_translator.replay.report import fmt, fmt_duration, render_report
 from audio_translator.replay.runconfig import (
     PreparedRun,
     Recording,
@@ -38,6 +38,8 @@ EXIT_PASSED = 0
 EXIT_FAILED = 1
 EXIT_CONFIG = 2
 EXIT_RUNTIME = 3
+EXIT_BUDGET = 5
+"""PROJ-6: the run would exceed the monthly cap of replay runs, or was not confirmed."""
 EXIT_INCOMPLETE = 130
 BASELINE_TARGET = "baseline-target.txt"
 """Where ``replay baseline`` writes to (the baseline file named in the run config)."""
@@ -243,6 +245,13 @@ def execute(
             )
             result = run_recording(prep, rec, run_dir, interrupts)
             runs.append(result)
+            if prep.cost_estimate is not None and result.records_dir is not None:
+                spent = cloud.read_costs(result.records_dir)  # counted at once (AK-34)
+                amount = float((spent or {}).get("estimated_total_eur") or 0.0)
+                try:
+                    cloud.ledger().add(f"{run_dir.name}/{rec.label}", amount)
+                except OSError as exc:
+                    say(f"Warnung: Ausgaben konnten nicht gespeichert werden: {exc}")
             detail = f": {result.error}" if result.error else ""
             say(f"    {result.status}{detail}")
         duration = time.monotonic() - t0
@@ -310,6 +319,9 @@ def run_command(
     out: TextIO = sys.stdout,
     err: TextIO = sys.stderr,
     loader: Callable[[], quality.CometScorer] | None = None,
+    yes: bool = False,
+    monthly_cap_eur: float | None = None,
+    ask: Callable[[str], str] | None = None,
 ) -> int:
     """``audio-translator replay run``: check everything, then run (exit code)."""
     title = "Invalid replay run config, no recording was started:"
@@ -324,6 +336,10 @@ def run_command(
     except ConfigError as exc:
         print_issues(title, exc, err)
         return EXIT_CONFIG
+    if prep.cost_estimate is not None:
+        code = confirm_costs(prep, yes=yes, cap=monthly_cap_eur, out=out, err=err, ask=ask)
+        if code is not None:
+            return code
     scorer: quality.CometScorer | None = None
     if prep.comet_needed:
         print(f"COMET: lade Modell {quality.COMET_MODEL} ...", file=out, flush=True)
@@ -342,6 +358,64 @@ def run_command(
         print_issues(title, exc, err)
         return EXIT_CONFIG
     return code
+
+
+def confirm_costs(
+    prep: PreparedRun,
+    *,
+    yes: bool,
+    cap: float | None,
+    out: TextIO,
+    err: TextIO,
+    ask: Callable[[str], str] | None = None,
+) -> int | None:
+    """AK-32, AK-33: estimate, run time and this month's spending first; then confirmation.
+
+    Returns an exit code to stop with, or None to start.
+    """
+    estimate = prep.cost_estimate
+    assert estimate is not None
+    cap = cap if cap is not None else prep.config.monthly_cap_eur
+    path = cloud.spending_path()
+    spent = cloud.ledger().spent()
+    total = float(estimate["total_eur"])
+    per = ", ".join(f"{k} {fmt(v, '€', 4)}" for k, v in estimate["stages_eur"].items())
+    print(
+        f"Cloud-Engines: geschätzte Kosten {fmt(total, '€', 4)} ({per}); erwartete Laufzeit "
+        f"{fmt_duration(prep.audio_total_s)}.\n"
+        f"Ausgaben für Replay-Läufe in diesem Monat bisher: {fmt(spent, '€', 4)} von "
+        f"{fmt(cap, '€', 2)} ({path}).",
+        file=out,
+        flush=True,
+    )
+    if spent + total > cap:
+        print(
+            f"Nicht gestartet: Die Monatsgrenze für Replay-Läufe würde überschritten "
+            f"(bisher {fmt(spent, '€', 4)} + Schätzung {fmt(total, '€', 4)} > Grenze "
+            f"{fmt(cap, '€', 2 if cap >= 1 else 4)}). Grenze ändern: monthly_cap_eur in der "
+            "Run-Config oder "
+            "--monthly-cap.",
+            file=err,
+        )
+        return EXIT_BUDGET
+    if yes:
+        return None
+    if ask is None:
+        if not sys.stdin.isatty():
+            print(
+                "Nicht gestartet: Bestätigung nötig (im Terminal starten oder --yes angeben).",
+                file=err,
+            )
+            return EXIT_BUDGET
+        ask = input
+    try:
+        answer = ask("Lauf starten? [j/N] ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() not in ("j", "ja", "y", "yes"):
+        print("Nicht gestartet.", file=err)
+        return EXIT_BUDGET
+    return None
 
 
 def baseline_command(

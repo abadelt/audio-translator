@@ -9,7 +9,18 @@
     type OperatorState,
     type RunningSession,
   } from './api'
-  import { duration, isStale, lagLabel, languageName, seconds } from './format'
+  import {
+    costFraction,
+    costLabel,
+    duration,
+    euro,
+    euroStep,
+    isStale,
+    lagLabel,
+    languageName,
+    seconds,
+    STAGE_TITLES,
+  } from './format'
   import HealthPill from './HealthPill.svelte'
   import LevelMeter from './LevelMeter.svelte'
   import Sparkline from './Sparkline.svelte'
@@ -143,6 +154,16 @@
     void act(() => api.start())
   }
 
+  /** PROJ-6, AK-18: Passthrough from the start, the translation follows by itself. */
+  function startOriginal() {
+    void act(() => api.start(true))
+  }
+
+  /** PROJ-6, AK-30: the cap the Operator sees goes along, so a double click counts once (EC-10). */
+  function extendBudget(cap: number) {
+    void act(() => api.budget(cap))
+  }
+
   async function askStop() {
     confirmStop = true
     await Promise.resolve()
@@ -157,6 +178,18 @@
   function stop() {
     confirmStop = false
     void act(() => api.stop())
+  }
+
+  /** EC-11: the start request is still open while Mistral is checked, so this bypasses `act`. */
+  async function cancelStart() {
+    actionError = ''
+    try {
+      op = await api.stop()
+      lastOk = Date.now()
+    } catch (error) {
+      if (handle(error)) return
+      actionError = error instanceof Error ? error.message : String(error)
+    }
   }
 
   function onKey(event: KeyboardEvent) {
@@ -189,7 +222,9 @@
     phase === 'running'
       ? 'Running'
       : phase === 'starting'
-        ? 'Starting…'
+        ? op?.checking
+          ? 'Checking Mistral…'
+          : 'Starting…'
         : phase === 'stopping'
           ? 'Stopping…'
           : phase === 'ended'
@@ -232,6 +267,7 @@
       session ? `Language Channel: ${channelLabel}.` : '',
       session?.channel.operator_hold ? 'Original audio switched on by hand.' : '',
       op?.start_error ? `Start failed: ${op.start_error.message}` : '',
+      session?.costs && session.costs.level !== 'normal' ? `${costLabel(session.costs.level)}.` : '',
       stale ? 'Connection to the app lost.' : '',
     ]
       .filter(Boolean)
@@ -284,8 +320,12 @@
         {/if}
       {:else}
         <button class="btn primary" type="button" onclick={start} disabled={!canStart}>
-          {phase === 'starting' ? 'Starting…' : 'Start session'}
+          {phase === 'starting' ? (op?.checking ? 'Checking Mistral…' : 'Starting…') : 'Start session'}
         </button>
+        {#if phase === 'starting'}
+          <!-- EC-11: no Session runs yet, so Stop cancels the start without a confirmation -->
+          <button class="btn danger" type="button" onclick={cancelStart} disabled={stale} data-testid="cancel-start">Stop</button>
+        {/if}
       {/if}
       <button class="btn" type="button" onclick={logout}>Log out</button>
     </div>
@@ -385,6 +425,46 @@
           </p>
         {/if}
       </Tile>
+      {#if session.costs}
+        {@const c = session.costs}
+        <Tile
+          id="costs"
+          title="Cost (estimate)"
+          state={c.level === 'reached' ? 'Cap reached' : c.level === 'warning' ? 'Warning' : 'OK'}
+          tone={c.level === 'reached' ? 'error' : c.level === 'warning' ? 'warn' : 'ok'}
+          {stale}
+        >
+          <p class="big num" data-testid="cost-total">
+            {euro(c.total_eur)} <span class="unit">of {euro(c.cap_eur)}</span>
+          </p>
+          <div
+            class="cost-bar cost-{c.level}"
+            role="meter"
+            aria-label="Estimated cost of this Session"
+            aria-valuemin="0"
+            aria-valuemax={c.cap_eur}
+            aria-valuenow={c.total_eur}
+            aria-valuetext="{euro(c.total_eur)} of {euro(c.cap_eur)}"
+          >
+            <span style="width: {(costFraction(c.total_eur, c.cap_eur) * 100).toFixed(1)}%"></span>
+          </div>
+          <p class="small cost-text cost-{c.level}" data-testid="cost-level">
+            {#if c.level === 'reached'}✖{:else if c.level === 'warning'}▲{:else}✓{/if}
+            {costLabel(c.level)}
+          </p>
+          {#if c.level === 'reached'}
+            <p class="small">Listeners hear the original audio. No paid requests are sent.</p>
+            <button class="btn primary" type="button" data-testid="extend-budget" disabled={locked} onclick={() => extendBudget(c.cap_eur)}>
+              Continue for another {euroStep(c.step_eur)}
+            </button>
+          {/if}
+          <p class="small muted">
+            {Object.entries(c.stages)
+              .map(([k, v]) => `${STAGE_TITLES[k] ?? k} ${euro(v)}`)
+              .join(' · ')}
+          </p>
+        </Tile>
+      {/if}
       <Tile id="channel" title="Language Channel {languageName(session.channel.language)}" state={channelLabel} tone={channelTone} wide {stale}>
         {@const ch = session.channel}
         {#if ch.mode === 'passthrough' && ch.period}
@@ -432,10 +512,40 @@
   {:else}
     <div class="prep">
       <div class="col">
+        {#if phase === 'starting' && op?.checking}
+          <section class="panel" role="status" data-testid="checking">
+            <h2>Checking Mistral…</h2>
+            <p class="small">Every Mistral service of this config gets a small request (at most 10 s).</p>
+          </section>
+        {/if}
         {#if op?.start_error}
           <section class="panel error-panel" role="alert" data-testid="start-error">
-            <h2>The Session did not start</h2>
+            <h2>{op.start_error.offline ? 'No connection to Mistral' : 'The Session did not start'}</h2>
             <p>{op.start_error.message}</p>
+            {#if op.start_error.problems?.length}
+              <ul class="problems" data-testid="start-problems">
+                {#each op.start_error.problems as p (p.stage + p.cause)}
+                  <li>
+                    <strong>{p.service}:</strong> {p.cause}
+                    <br /><span class="small">{p.remedy}</span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+            {#if op.start_error.offline}
+              <div class="row-actions">
+                <button class="btn primary" type="button" data-testid="try-again" onclick={start} disabled={!canStart}>
+                  Try again
+                </button>
+                <button class="btn" type="button" data-testid="start-original" onclick={startOriginal} disabled={!canStart}>
+                  Start with original audio
+                </button>
+              </div>
+              <p class="small muted">
+                With the original audio, Listeners hear the Speaker with a notice tone; the translation starts by itself as
+                soon as Mistral answers.
+              </p>
+            {/if}
             {#if op.start_error.issues.length}
               <ul>
                 {#each op.start_error.issues as issue (issue.field + issue.reason)}
@@ -462,6 +572,28 @@
               <div><dt>Time in Passthrough</dt><dd class="num">{seconds(s.passthrough_s)}</dd></div>
               <div><dt>Lag median</dt><dd class="num">{seconds(s.lag_median_s)}</dd></div>
               <div><dt>Lag 95th percentile</dt><dd class="num">{seconds(s.lag_p95_s)}</dd></div>
+              {#if s.costs}
+                <div><dt>Cost (estimate)</dt><dd class="num" data-testid="summary-cost">{euro(s.costs.estimated_total_eur)}</dd></div>
+                <div><dt>Budget cap</dt><dd class="num">{euro(s.costs.cap_eur)}</dd></div>
+                <div>
+                  <dt>Per stage</dt>
+                  <dd class="small">
+                    {Object.entries(s.costs.stages_eur)
+                      .map(([k, v]) => `${STAGE_TITLES[k] ?? k} ${euro(v)}`)
+                      .join(' · ')}
+                  </dd>
+                </div>
+                {#if s.costs.cap_extensions.length}
+                  <div class="full">
+                    <dt>Cap raised</dt>
+                    <dd class="small" data-testid="summary-extensions">
+                      {s.costs.cap_extensions
+                        .map((e) => `at ${duration(e.at_s)} to ${euro(e.cap_eur)}`)
+                        .join(' · ')}
+                    </dd>
+                  </div>
+                {/if}
+              {/if}
               <div class="full"><dt>Records</dt><dd class="num path">{s.records}</dd></div>
             </dl>
           </section>
@@ -498,6 +630,7 @@
                       · {c.input.kind === 'device' ? 'Device' : c.input.kind === 'file' ? 'File' : c.input.kind === 'simulated_device' ? 'Simulated device' : 'Input'}:
                       {c.input.label ?? '–'}
                       · {c.delivery ? 'Listener delivery' : 'no Listener delivery'}
+                      {#if c.cloud}· <span class="cloud-tag">Cloud: Mistral (EU)</span>{/if}
                     </span>
                     {#if c.issues.length}
                       <span class="issues">
@@ -518,6 +651,19 @@
         </section>
       </div>
       <div class="col">
+        {#if op?.selected?.cloud}
+          <section class="panel cloud-notice" aria-labelledby="cloud-title" data-testid="cloud-notice">
+            <h2 id="cloud-title">☁ Cloud processing</h2>
+            <p>
+              Audio and text are sent to <strong>Mistral (EU)</strong> for processing. Tell the Speaker before the
+              Session starts.
+            </p>
+            <p class="small muted">
+              Budget cap of this Session: {euro(op.selected.budget_eur)} (estimated cost; the bill from Mistral is
+              binding).
+            </p>
+          </section>
+        {/if}
         <section class="panel" aria-labelledby="input-title">
           <div class="panel-head">
             <h2 id="input-title">Audio input</h2>
@@ -901,5 +1047,52 @@
   code {
     font-family: var(--font-num);
     font-size: 14px;
+  }
+  .problems {
+    margin: 0 0 8px;
+    padding-left: 20px;
+  }
+  .row-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 8px 0;
+  }
+  .cloud-notice {
+    border: 2px solid var(--accent);
+  }
+  .cloud-notice p {
+    margin: 0 0 4px;
+  }
+  .cloud-tag {
+    font-weight: 600;
+  }
+  .cost-bar {
+    height: 10px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .cost-bar span {
+    display: block;
+    height: 100%;
+    background: var(--ok);
+  }
+  .cost-bar.cost-warning span {
+    background: var(--warn);
+  }
+  .cost-bar.cost-reached span {
+    background: var(--error);
+  }
+  .cost-text {
+    margin: 0;
+    font-weight: 600;
+  }
+  .cost-text.cost-warning {
+    color: var(--warn);
+  }
+  .cost-text.cost-reached {
+    color: var(--error);
   }
 </style>
