@@ -11,7 +11,7 @@ dem Mac geprüft.
 ## Ergebnis
 **Produktionsreif:** Ja, unter Vorbehalt der Prüfung auf dem Mac (AK-41 bis AK-45)
 - Akzeptanzkriterien: 41 von 41 in der Factory prüfbaren bestanden (AK-1 bis AK-40, AK-46); AK-41 bis AK-45 offen (Mac)
-- Bugs: Critical 0 · High 0 · Medium 0 · Low 1 (offen) · behoben während QA: 3
+- Bugs: Critical 0 · High 0 · Medium 0 · Low 1 (offen) · behoben: 6 (davon 3 aus dem Dauertest auf dem Mac)
 
 ## Akzeptanzkriterien
 - ✅ AK-1: de→en-Session mit Mistral-Engines: Erkennung live, Übersetzung je Segment, Sprache mit Standardstimme (`test_de_en_session_with_mistral`)
@@ -77,6 +77,13 @@ dem Mac geprüft.
 - **B-2 (Medium, behoben):** In `scripts/dev.sh` bekam der simulierte Dienst den 90-Minuten-Vortrag nur als Skript nach Uhrzeit; der Lag in der Dev-Umgebung lag dadurch bei 6–10 s. Jetzt als bekannte Aufnahme registriert: Median 2,7 s.
 - **B-4 (High, behoben):** Stop während des Starts brach auch Sessions ohne Cloud-Engines ab; PROJ-5 (EC-10) verlangt dort Start und sofortiges Ende. Jetzt bricht Stop nur während der Mistral-Prüfung ab (EC-11).
 - **B-3 (Low, offen):** Ist die Budgetgrenze erreicht, zeigt die Kachel „Recognition" „Failed: budget cap reached", obwohl nichts kaputt ist. Ursache steht dabei; die Kostenkachel und der Language Channel zeigen den richtigen Zustand.
+
+### Nachtrag 2027-01-01: Dauertest auf dem Mac (AK-21, AK-22, AK-24)
+- **B-5 (High, behoben):** Eine offene Live-Verbindung, die keinen Text mehr liefert, wurde nicht bemerkt (Channel still, kein Passthrough). Jetzt gilt: Die VAD hört Sprache (mindestens 1,5 s), und über das Zeitlimit der Stufe kommt kein Text → Passthrough „no text from recognition", Verbindung neu aufbauen, Rückkehr von selbst, sobald wieder Text kommt. Stille und Applaus ohne Sprache lösen das nicht aus (EC-1). Tests: `test_recognition_falls_silent_passthrough_and_return`, `test_silence_without_speech_is_not_a_silent_recognition`.
+- **B-6 (High, behoben):** Eine „tote" Verbindung (Internet hinter dem Router weg, nichts wird geschlossen) wurde nie erkannt; nach dem Ausfall kam die Übersetzung nicht zurück. Jetzt läuft ein Heartbeat (Ping alle 5 s bei ruhiger Verbindung, Antwort nach spätestens 2,5 s), auch wenn gerade kein Segment unterwegs ist. Tests: `test_dead_connection_is_found_and_rebuilt` (Ausfall in einer Pause), `test_dead_connection_during_speech_returns`. Beide neuen Session-Tests schlagen mit dem alten Verhalten fehl.
+- **B-7 (Medium, behoben):** Der simulierte Dienst schaltete nach einem Verbindungsabbruch in einer langen Pause auf „unbekannte Aufnahme" und lieferte falsche Sätze. Jetzt wartet er bei reiner Stille, bis wieder Ton kommt. Test: `test_simulated_service_waits_through_a_long_pause` (schlägt mit dem alten Dienst fehl).
+- Simulierter Dienst: neue Fehlerarten `mute` und `dead` (mit `delay_s`: Netz nach dieser Zeit wieder da), siehe `docs/mistral.md` (AK-39).
+- Dauertest: zählt nur noch Lücken, in denen gesprochen wurde, und Zeiten im Passthrough als „nicht stumm"; dazu kommen `mute` und `dead` in den Fehlerplan. In der Factory nur mit `AT_SOAK_MINUTES=3` (bestanden, 184 s); voller Lauf beim Review auf dem Mac.
 
 ## Sicherheit
 - Schlüssel: nur aus der Umgebung, im Log zentral geschwärzt, nie in Fehlermeldungen (auch Mistral-Fehlertexte werden geschwärzt), nie in API-Antworten oder Records (Tests prüfen den Wert `sim-key` überall).

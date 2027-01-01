@@ -25,6 +25,8 @@ from audio_translator.config import load_config
 from audio_translator.control.controller import Controller
 from audio_translator.control.settings import load_settings
 from audio_translator.costs import BUDGET_REASON
+from audio_translator.engines.base import RecognizedWord
+from audio_translator.engines.script import load_script
 from audio_translator.mistral_sim import MistralSim
 from audio_translator.session import Session, prepare_session
 
@@ -262,6 +264,136 @@ async def test_internet_outage_passthrough_and_return(
     assert lags[-1][0] > 12.0
 
 
+def period_reasons(records: Path) -> set[str]:
+    periods = info(records)["passthrough_periods"]
+    return {
+        reason
+        for channel in periods.values()
+        for p in channel
+        for reason in [p["reason"], *(r["reason"] for r in p["more_reasons"])]
+    }
+
+
+async def test_recognition_falls_silent_passthrough_and_return(
+    mistral_sim: MistralSim, tmp_path: Path
+) -> None:
+    """Mac review 1 (AK-21, AK-24): the connection stays open but gives no more text while
+    the speaker speaks: Passthrough "no text from recognition", rebuilt, back by itself."""
+    wav, script, _duration = talk_input(mistral_sim, tmp_path / "in")
+
+    async def mute(_s: Session) -> None:
+        await asyncio.sleep(5.0)
+        mistral_sim.set_fault("realtime", "mute")
+        await asyncio.sleep(7.0)
+        mistral_sim.set_fault("realtime", "ok")  # the muted connection itself stays mute
+
+    connections = mistral_sim.stats.connections
+    outcome = await run(prepare(scripted(wav, script, tmp_path / "rec"), tmp_path), mute)
+    assert outcome.status == "completed", outcome.error
+    assert outcome.passthrough_periods >= 1
+    assert "no text from recognition" in period_reasons(outcome.records_dir)
+    assert mistral_sim.stats.connections - connections >= 2  # rebuilt
+    log = (outcome.records_dir / "session.log").read_text("utf-8")
+    assert "translation back" in log
+    lags = segment_spans(outcome.records_dir, "ok")
+    assert lags[-1][0] > 16.0, lags  # translated again after the return
+
+
+async def test_silence_without_speech_is_not_a_silent_recognition(
+    mistral_sim: MistralSim, tmp_path: Path
+) -> None:
+    """EC-1: no speech (VAD), no text: that is no failure, even on a mute connection."""
+    wav = tmp_path / "silence.wav"
+    write_wav(wav, AudioClip(array("h", bytes(2 * 16000 * 10))))
+    mistral_sim.set_fault("realtime", "mute")
+    outcome = await run(prepare(mistral_config(wav, tmp_path / "rec"), tmp_path))
+    assert outcome.status == "completed", outcome.error
+    assert outcome.passthrough_periods == 0
+    log = (outcome.records_dir / "session.log").read_text("utf-8")
+    assert "gives no text" not in log
+
+
+async def test_dead_connection_is_found_and_rebuilt(
+    mistral_sim: MistralSim, tmp_path: Path
+) -> None:
+    """Mac review 2 (AK-22): the internet goes behind the router; the open connection is not
+    closed, it just stays silent. The heartbeat finds it even in a pause without speech
+    (no-text check off here), it is rebuilt once the network is back, and the translation
+    comes back."""
+    words = [(0.3, 0.8, "Guten"), (0.9, 1.5, "Morgen."), (2.0, 2.6, "Wir")]
+    words.append((2.7, 3.4, "beginnen."))
+    after = (
+        "Das Projekt hat drei Teile. Der erste Teil ist die Planung. "
+        "Der zweite Teil ist die Umsetzung. Vielen Dank."
+    )
+    t = 14.0
+    for w in after.split():
+        words.append((t, t + 0.5, w))
+        t += 0.6 if not w.endswith(".") else 1.4
+    wav, script, _ = make_input(tmp_path / "in", words, duration_s=t + 1.0)
+    mistral_sim.add_track("de", wav, script)
+    cfg = scripted(wav, script, tmp_path / "rec")
+    cfg["engines"]["recognition"] = {"engine": "mistral", "heartbeat_s": 1.0,
+                                     "no_text_after_s": 60}  # fmt: skip
+
+    async def outage(_s: Session) -> None:
+        await asyncio.sleep(5.0)  # in the pause: no Segment under way
+        mistral_sim.set_fault("all", "dead", delay_s=4.0)
+
+    connections = mistral_sim.stats.connections
+    outcome = await run(prepare(cfg, tmp_path), outage)
+    assert outcome.status == "completed", outcome.error
+    log = (outcome.records_dir / "session.log").read_text("utf-8")
+    assert "connection dead" in log
+    assert mistral_sim.stats.connections - connections >= 2
+    texts = " ".join(segment_texts(outcome.records_dir / "transcript.txt"))
+    assert "Projekt" in texts and "Teile." in texts
+    lags = segment_spans(outcome.records_dir, "ok")
+    assert lags and lags[-1][0] >= 13.5, lags  # the words after the outage are translated
+
+
+async def test_dead_connection_during_speech_returns(
+    mistral_sim: MistralSim, tmp_path: Path
+) -> None:
+    """Mac review 2 as measured: all open connections fall silent while a translation is
+    under way, new ones work again after a while: Passthrough, then back by itself."""
+    wav, script, _duration = talk_input(mistral_sim, tmp_path / "in")
+
+    async def outage(_s: Session) -> None:
+        await asyncio.sleep(6.0)
+        mistral_sim.set_fault("all", "dead", delay_s=5.0)
+
+    outcome = await run(prepare(scripted(wav, script, tmp_path / "rec"), tmp_path), outage)
+    assert outcome.status == "completed", outcome.error
+    assert outcome.passthrough_periods >= 1
+    log = (outcome.records_dir / "session.log").read_text("utf-8")
+    assert "translation back" in log
+    lags = segment_spans(outcome.records_dir, "ok")
+    assert lags[-1][0] > 16.0, lags
+
+
+async def test_simulated_service_waits_through_a_long_pause(
+    mistral_sim: MistralSim, tmp_path: Path
+) -> None:
+    """Mac review 3: a reconnect just before a long pause gets only silence; the simulated
+    service waits for sound instead of switching to 'unknown recording' (wrong words)."""
+    words = [(0.3, 0.8, "Guten"), (0.9, 1.5, "Morgen."), (2.0, 2.6, "Wir"), (2.7, 3.4, "beginnen.")]
+    t = 19.0  # 15 s of digital silence, like the pause in the long test talk
+    for w in ["Das", "Projekt", "hat", "drei", "Teile.", "Vielen", "Dank."]:
+        words.append((t, t + 0.5, w))
+        t += 0.6 if not w.endswith(".") else 1.4
+    wav, script, _ = make_input(tmp_path / "in", words, duration_s=t + 1.0)
+    mistral_sim.add_track("de", wav, script)
+
+    async def drop(_s: Session) -> None:
+        await asyncio.sleep(10.0)  # deep in the pause: only silence is sent again
+        mistral_sim.set_fault("realtime", "drop")
+
+    outcome = await run(prepare(scripted(wav, script, tmp_path / "rec"), tmp_path), drop)
+    assert outcome.status == "completed", outcome.error
+    assert transcript_words(outcome.records_dir) == [w for _a, _b, w in words]
+
+
 async def test_speech_breaks_off_in_the_middle(mistral_sim: MistralSim, tmp_path: Path) -> None:
     """EC-5: the part already played stays, the Segment fails, then Passthrough."""
     mistral_sim.set_fault("speech", "stall", count=1)
@@ -482,6 +614,44 @@ async def test_operator_extends_the_budget_once(mistral_sim: MistralSim, tmp_pat
 # --- long Session (AK-24) -------------------------------------------------------------------
 
 
+def passthrough_spans(records: Path, end: float) -> list[tuple[float, float]]:
+    """Periods with the original audio (they count as "not silent")."""
+    data = info(records)
+    return [
+        (float(p["start_s"]), float(p["end_s"]) if p["end_s"] is not None else end)
+        for channel in data["passthrough_periods"].values()
+        for p in channel
+    ]
+
+
+def unanswered_speech_s(
+    words: list[RecognizedWord], covered: list[tuple[float, float]], end_s: float
+) -> list[float]:
+    """For each stretch without translation or original: how long was spoken in it."""
+    spans = sorted(covered)
+    holes: list[tuple[float, float]] = []
+    at = 0.0
+    for a, b in spans:
+        if a > at:
+            holes.append((at, a))
+        at = max(at, b)
+    if at < end_s:
+        holes.append((at, end_s))
+    return [sum(max(0.0, min(w.end_s, b) - max(w.start_s, a)) for w in words) for a, b in holes]
+
+
+def test_only_spoken_time_counts_as_a_silent_channel() -> None:
+    words = [RecognizedWord("a", t, t + 0.5) for t in range(0, 300)]  # speaking 0-300 s
+    words = [w for w in words if not 100 <= w.start_s < 280]  # 180 s pause
+    # translated until 100 s and from 280 s: the pause is no silent channel
+    assert max(unanswered_speech_s(words, [(0, 100), (280, 300)], 300)) == 0
+    # 2 minutes of speech after the pause without anything: silent channel
+    words += [RecognizedWord("b", t, t + 1.0) for t in range(300, 420)]
+    assert max(unanswered_speech_s(words, [(0, 100)], 420)) >= 120
+    # ... unless the original ran then
+    assert max(unanswered_speech_s(words, [(0, 100), (280, 420)], 420)) == 0
+
+
 @pytest.mark.slow
 async def test_soak_90_minutes_with_faults(mistral_sim: MistralSim, tmp_path: Path) -> None:
     """90 minutes (AT_SOAK_MINUTES) in real time against the simulated service with single
@@ -514,6 +684,12 @@ async def test_soak_90_minutes_with_faults(mistral_sim: MistralSim, tmp_path: Pa
             memory.append((time.monotonic() - start, resident_mb()))
             if n % 10 == 0:
                 mistral_sim.set_fault("realtime", "drop")
+            elif n % 13 == 0:  # open connection without text (Mac review 1)
+                mistral_sim.set_fault("realtime", "mute")
+                await asyncio.sleep(15)
+                mistral_sim.set_fault("realtime", "ok")
+            elif n % 17 == 0:  # internet gone behind the router for 20 s (Mac review 2)
+                mistral_sim.set_fault("all", "dead", delay_s=20)
             elif n % 7 == 0:
                 mistral_sim.set_fault("chat", "error", count=1)
             elif n % 11 == 0:
@@ -527,9 +703,13 @@ async def test_soak_90_minutes_with_faults(mistral_sim: MistralSim, tmp_path: Pa
     outcome = await asyncio.wait_for(task, 120)
     assert outcome.status in ("completed", "stopped"), outcome.error
     assert outcome.ok > 0.8 * outcome.segments
-    rows = segment_spans(outcome.records_dir, "ok")
-    gaps = [b[0] - a[1] for a, b in itertools.pairwise(rows)]
-    assert max(gaps) < 60, "silent channel"
+    # no silent channel: speech that got neither a translation nor the original (the talk
+    # itself has a 3-minute pause, which is no silent channel)
+    end = session.input_end_s
+    covered = segment_spans(outcome.records_dir, "ok")
+    covered += passthrough_spans(outcome.records_dir, end)
+    silent = unanswered_speech_s(load_script(script), covered, end)
+    assert max(silent, default=0.0) < 60, ("silent channel", silent)
     after = [mb for t, mb in memory if t >= 600]
     if len(after) >= 6:
         third = len(after) // 3

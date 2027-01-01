@@ -11,6 +11,11 @@
   Segmentation waits for them before it cuts (``settled_until_s``).
 * A dropped or ended connection is rebuilt; the audio since the last final word is sent
   again and a repeated first word is dropped, so no word is lost or translated twice (AK-23).
+* A connection that is open but dead (internet gone behind the router, nothing is closed) is
+  found by a heartbeat (WebSocket ping), even when no Segment is under way (AK-22).
+* A connection that is open but gives no text while the VAD hears speech counts as failed
+  after the stage timeout ("no text from recognition"): it is rebuilt, and the stage fails
+  until text comes again (AK-21). Silence or applause without speech does not count (EC-1).
 """
 
 from __future__ import annotations
@@ -52,6 +57,7 @@ STAGE = "recognition"
 PATH = "/v1/audio/transcriptions/realtime"
 DEFAULT_MODEL = "voxtral-mini-transcribe-realtime-3-1"
 BYTES_PER_S = 2 * SAMPLE_RATE
+NO_TEXT = "no text from recognition"
 
 
 class MistralRecognitionConfig(BaseModel):
@@ -72,6 +78,14 @@ class MistralRecognitionConfig(BaseModel):
     resend_max_s: float = Field(default=5.0, ge=0, le=30)
     """After a reconnect, at most this much audio is sent again (from the last final word)."""
     finish_wait_s: float = Field(default=3.0, ge=0)
+    heartbeat_s: float = Field(default=5.0, ge=0)
+    """Ping interval on a quiet connection; no answer within half of it: connection dead
+    (0: off)."""
+    no_text_after_s: float | None = Field(default=None, gt=0)
+    """Speech (VAD) without any text for this long: the recognition counts as failed
+    (default: the stage timeout of the Session)."""
+    no_text_min_speech_s: float = Field(default=1.5, ge=0)
+    """... but only after at least this much speech (a cough gives no text)."""
     price_eur_per_minute: float = Field(default=PRICE_RECOGNITION_EUR_PER_MIN, ge=0)
 
 
@@ -177,6 +191,14 @@ class MistralRecognition:
         self._done: asyncio.Event | None = None
         self.connections = 0
         """Connections opened so far (tests: reconnects)."""
+        self._no_text_after_s = cfg.no_text_after_s or ctx.stage_timeout_s
+        self._unanswered_since: float | None = None
+        """Wall time of the first speech sent on this connection since the last text."""
+        self._unanswered_s = 0.0
+        """Speech (seconds) sent since the last text."""
+        self._mute = False
+        """Speech got no text in time: failing until text comes again."""
+        self._closing: set[asyncio.Task[Any]] = set()
 
     # --- contract ---------------------------------------------------------------------------
 
@@ -190,6 +212,10 @@ class MistralRecognition:
         if speech is not None:
             self.timeline.add(speech.start_s, speech.end_s)
             self._speech_since_flush = True
+            if self._ready_conn:
+                if self._unanswered_since is None:
+                    self._unanswered_since = self._now()
+                self._unanswered_s += max(speech.end_s - speech.start_s, 0.0)
             return
         last = self.timeline.last_end()
         if last is None or not self._speech_since_flush or not self._ready_conn:
@@ -226,6 +252,9 @@ class MistralRecognition:
         words = self._drain()
         if words:
             return words
+        self._check_text()
+        if self._mute:
+            raise MistralError(NO_TEXT, kind="unreachable", retryable=True)
         if self._down_since is not None and (
             self._now() - self._down_since > self.cfg.reconnect_grace_s
         ):
@@ -246,6 +275,35 @@ class MistralRecognition:
         words = self._drain()
         await self.aclose()
         return words
+
+    def _check_text(self) -> None:
+        """Speech went out but no text came back in time: the connection is dropped and
+        rebuilt, and the stage fails until text comes again (AK-21)."""
+        since = self._unanswered_since
+        if since is None or not self._ready_conn:
+            return
+        if self._unanswered_s < self.cfg.no_text_min_speech_s:
+            return
+        if self._now() - since < self._no_text_after_s:
+            return
+        self._log.warning(
+            "mistral recognition gives no text",
+            reason=NO_TEXT,
+            speech_s=round(self._unanswered_s, 2),
+            waited_s=round(self._now() - since, 2),
+        )
+        self._mute = True
+        self._reset_unanswered()
+        self._reason = NO_TEXT
+        ws = self._ws
+        if ws is not None:  # in the background: a dead connection may take a while to close
+            task = asyncio.create_task(ws.close(), name="mistral-recognition-close")
+            self._closing.add(task)
+            task.add_done_callback(self._closing.discard)
+
+    def _reset_unanswered(self) -> None:
+        self._unanswered_since = None
+        self._unanswered_s = 0.0
 
     # --- connection -------------------------------------------------------------------------
 
@@ -279,7 +337,7 @@ class MistralRecognition:
                 self._http.session().ws_connect(
                     self._url(),
                     headers=self._http.headers(key),
-                    heartbeat=None,
+                    heartbeat=self.cfg.heartbeat_s or None,
                     autoping=True,
                     max_msg_size=0,
                     timeout=aiohttp.ClientWSTimeout(ws_receive=None, ws_close=2.0),
@@ -373,6 +431,10 @@ class MistralRecognition:
                 )
             finally:
                 self._ws = None
+                if isinstance(ws.exception(), aiohttp.ServerTimeoutError) and not self._mute:
+                    # no answer to the heartbeat: the connection is dead (AK-22)
+                    self._log.warning("mistral recognition connection dead (no answer to ping)")
+                    self._reason = "no connection"
                 with contextlib.suppress(Exception):
                     await ws.close()
                 if not self._closed:
@@ -400,7 +462,8 @@ class MistralRecognition:
 
     async def _serve(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         was_down = self._down_since is not None and self.connections > 1
-        self._reason = "connection lost"
+        self._reason = NO_TEXT if self._mute else "connection lost"
+        self._reset_unanswered()
         self._outbox.clear()
         self._pending = bytearray()
         # audio since the last final word, at most resend_max_s, goes again (AK-23)
@@ -509,6 +572,10 @@ class MistralRecognition:
     def _on_delta(self, text: str) -> None:
         if not text:
             return
+        self._reset_unanswered()
+        if self._mute:
+            self._mute = False
+            self._log.info("mistral recognition gives text again")
         now = self._now()
         if text[0].isspace() and self._partial is not None:
             self._finalize()
@@ -579,6 +646,8 @@ class MistralRecognition:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
         await self._drop_connection()
+        for pending in list(self._closing):
+            pending.cancel()
         await self._http.aclose()
 
 
