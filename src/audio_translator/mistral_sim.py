@@ -9,6 +9,10 @@ the translation from a word list.
 Faults can be set per service at any time (``set_fault``, or ``POST /_sim/faults`` on the
 control port): slow, server error, key refused, no credit, rate limit, dropped connection,
 no answer at all, a stall in the middle of the speech, and "offline" (connections refused).
+Two faults of an open realtime connection: ``mute`` (the connection stays open, but no more
+text comes) and ``dead`` (internet gone behind the router: open connections fall silent
+without being closed, not even a pong; new connections get no answer; with ``delay_s`` the
+network is back after that long).
 
     uv run audio-translator mistral-sim --port 8790
     AT_MISTRAL_ENDPOINT=http://127.0.0.1:8790 MISTRAL_API_KEY=sim-key uv run audio-translator
@@ -41,8 +45,11 @@ VOICES = {"voice_1786", "voice_3158"}
 SERVICES = ("realtime", "chat", "speech")
 MODES = (
     "ok", "slow", "error", "bad_key", "no_credit", "rate_limit", "drop", "hang", "stall",
-    "filter",
+    "filter", "mute", "dead",
 )  # fmt: skip
+REALTIME_ONLY = ("mute",)
+QUIET = 64
+"""Samples up to this size (about -54 dBFS) count as silence when finding a recording."""
 LANG_NAMES = {"german": "de", "english": "en"}
 
 
@@ -52,9 +59,16 @@ class Fault:
     delay_s: float = 0.0
     count: int | None = None
     """Apply to this many requests (connections), then back to ``ok``; None: until cleared."""
+    until: float | None = None
+    """``dead``: the network is back at this loop time (None: until cleared)."""
+
+    def active(self) -> bool:
+        if self.until is not None and asyncio.get_running_loop().time() >= self.until:
+            self.mode, self.until = "ok", None
+        return self.mode != "ok"
 
     def take(self) -> str:
-        if self.mode == "ok":
+        if not self.active():
             return "ok"
         mode = self.mode
         if self.count is not None:
@@ -72,6 +86,15 @@ class _Entry:
     """Estimated end of its word (input time axis)."""
     start_ref: float
     text: str
+
+
+def _leading_quiet(pcm: bytearray) -> int:
+    """Bytes of silence at the start of ``pcm`` (up to 0.1 s before the first sound)."""
+    samples = np.frombuffer(bytes(pcm[: len(pcm) - len(pcm) % 2]), dtype="<i2")
+    loud = np.flatnonzero(np.abs(samples.astype(np.int32)) > QUIET)
+    if loud.size == 0:
+        return len(samples) * 2
+    return max(int(loud[0]) - 1600, 0) * 2
 
 
 def _pcm_bytes(path: Path) -> bytes:
@@ -183,6 +206,8 @@ class MistralSim:
         self._offline_task: asyncio.Task[None] | None = None
         self.offline = False
         self._closing: set[asyncio.Future[bool]] = set()
+        self._broken: dict[web.WebSocketResponse, str] = {}
+        """Open realtime connections that are ``mute`` or ``dead`` (until they close)."""
 
     # --- data ---------------------------------------------------------------------------------
 
@@ -229,10 +254,21 @@ class MistralSim:
         if mode not in MODES:
             raise ValueError(f"unknown mode {mode!r} (known: {', '.join(MODES)})")
         targets = SERVICES if service == "all" else (service,)
+        if mode in REALTIME_ONLY:
+            if service not in ("all", "realtime"):
+                raise ValueError(f"mode {mode!r} is only for the realtime service")
+            targets = ("realtime",)
         for name in targets:
             if name not in SERVICES:
                 raise ValueError(f"unknown service {service!r}")
-            self.faults[name] = Fault(mode, delay_s, count)
+            until = None
+            if mode == "dead" and delay_s > 0:
+                until = asyncio.get_running_loop().time() + delay_s
+            self.faults[name] = Fault(mode, delay_s, count, until)
+        if mode in ("mute", "dead") and "realtime" in targets:
+            # open connections: from now on no text (mute) or nothing at all (dead)
+            for ws in list(self._ws):
+                self._broken[ws] = mode
         if mode == "drop" and "realtime" in targets:
             for ws in list(self._ws):
                 task = asyncio.ensure_future(ws.close())
@@ -361,6 +397,15 @@ class MistralSim:
             await asyncio.sleep(fault.delay_s or 5.0)
         elif mode == "hang":
             await asyncio.Event().wait()
+        elif mode == "dead":
+            await self._dead_wait(fault)
+
+    async def _dead_wait(self, fault: Fault) -> None:
+        """No answer while the network is gone (the request is lost on the way)."""
+        until = fault.until
+        if until is not None:
+            await asyncio.sleep(max(until - asyncio.get_running_loop().time(), 0.0))
+        await asyncio.Event().wait()  # this request itself never gets an answer
 
     # --- chat ---------------------------------------------------------------------------------
 
@@ -505,19 +550,30 @@ class MistralSim:
             failed = self._fault_response(mode, request.path)
             assert failed is not None
             return failed
+        if mode == "dead":
+            await self._dead_wait(fault)
         ws = web.WebSocketResponse(max_msg_size=0, autoping=True)
         await ws.prepare(request)
         self.stats.connections += 1
         self._ws.add(ws)
+        if mode == "mute":
+            self._broken[ws] = "mute"
         try:
             if mode == "hang":
                 async for _msg in ws:
                     pass
                 return ws
-            await self._serve_realtime(ws, mode, fault)
+            await self._serve_realtime(ws, mode, fault, request)
         finally:
             self._ws.discard(ws)
+            self._broken.pop(ws, None)
         return ws
+
+    async def _play_dead(self, request: web.Request) -> None:
+        """A dead connection: nothing is read or answered (no pong) until the client gives
+        up and the transport closes."""
+        while request.transport is not None and not request.transport.is_closing():  # noqa: ASYNC110
+            await asyncio.sleep(0.1)  # no event for "the client gave up"
 
     def _locate(self, data: bytes, language: str | None) -> tuple[_Track, float] | None:
         """Find received audio in a known recording: (track, position of ``data[0]``)."""
@@ -535,7 +591,9 @@ class MistralSim:
                 return track, (at - first) / 32000
         return None
 
-    async def _serve_realtime(self, ws: web.WebSocketResponse, mode: str, fault: Fault) -> None:
+    async def _serve_realtime(
+        self, ws: web.WebSocketResponse, mode: str, fault: Fault, request: web.Request
+    ) -> None:
         loop = asyncio.get_running_loop()
         session: dict[str, Any] = {
             "request_id": "ws-00000000-0000-0000-0000-000000000000",
@@ -568,6 +626,8 @@ class MistralSim:
 
         async def emit(entries: list[_Entry]) -> None:
             nonlocal first_on_conn
+            if self._broken.get(ws):
+                return  # mute (or dead): the text is lost
             for e in entries:
                 text = e.text
                 if first_on_conn:
@@ -588,6 +648,8 @@ class MistralSim:
 
         async def pump() -> None:
             while not ws.closed:
+                if self._broken.get(ws) == "dead":
+                    return
                 await release()
                 if self.max_duration_s is not None and loop.time() - opened >= self.max_duration_s:
                     await ws.close()
@@ -600,7 +662,18 @@ class MistralSim:
 
         pumper = asyncio.create_task(pump())
         try:
-            async for msg in ws:
+            while True:
+                if self._broken.get(ws) == "dead":
+                    await self._play_dead(request)
+                    return
+                try:
+                    msg = await ws.receive(timeout=0.2)
+                except TimeoutError:
+                    continue
+                if msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSING, WSMsgType.CLOSED):
+                    break
+                if msg.type == WSMsgType.ERROR:
+                    break
                 if msg.type != WSMsgType.TEXT:
                     continue
                 data = json.loads(msg.data)
@@ -615,6 +688,13 @@ class MistralSim:
                     self.stats.audio_s += seconds
                     if stream_start is None and wall_origin is None:
                         pending.extend(raw)
+                        # silence says nothing about where in a recording we are: wait for
+                        # sound (a reconnect just before or in a long pause)
+                        quiet_until = _leading_quiet(pending)
+                        if quiet_until > 0:
+                            del pending[:quiet_until]
+                        if not pending:
+                            continue
                         found = self._locate(bytes(pending), language)
                         if found is not None:
                             track, stream_start = found

@@ -53,6 +53,17 @@ curl localhost:8791/_sim/state
 | `hang` | no answer at all |
 | `stall` | the speech stream stops after the first piece |
 | `filter` | the translation is blocked by the content filter |
+| `mute` | live recognition only: the open connection stays open but sends no more text (also every new connection until cleared; a muted connection stays mute) |
+| `dead` | internet gone behind the router: open live connections fall silent without being closed (no answer to pings), new requests get no answer; with `delay_s` the network is back after that long |
+
+When a live connection is (re)opened during a pause, the service waits for sound before it
+looks for the place in a known recording, so silence never switches it to "unknown recording".
+
+The live recognition notices both faults by itself: a heartbeat (`heartbeat_s`, default 5 s)
+finds a dead connection even when nobody speaks, and speech (VAD) without any text for the
+stage timeout (`no_text_after_s`, at least `no_text_min_speech_s` = 1.5 s of speech) counts as
+"no text from recognition": Passthrough, the connection is rebuilt, and the translation comes
+back by itself once text comes again.
 
 `count` limits a fault to that many requests (connections); without it the fault stays until
 it is cleared. In tests the service runs in the same process (`MistralSim` in
